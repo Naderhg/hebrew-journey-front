@@ -59,8 +59,8 @@ export interface CourseMaterial {
   storageUrl: string;
   status: PublishStatus;
   attachments?: MaterialAttachment[] | null;
-  assignedTeacherId: string;
-  assignedTeacherName: string;
+  assignedTeacherId: string | null;
+  assignedTeacherName: string | null;
   packageId?: string | null;
   packageName?: string | null;
   lessons?: MaterialLesson[];
@@ -199,11 +199,11 @@ interface CreateMaterialInput {
   type: MaterialType;
   fileName: string;
   fileSize: string;
-  assignedTeacherId: string;
+  assignedTeacherId?: string | null;
   storageUrl: string;
   status: PublishStatus;
   attachments?: MaterialAttachment[];
-  packageId?: string | null;
+  packageId: string;
 }
 
 interface CreatePlacementQuestionInput {

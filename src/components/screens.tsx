@@ -3529,9 +3529,6 @@ export function AdminScreen() {
   const [courseSuccess, setCourseSuccess] = useState("");
   const [courseError, setCourseError] = useState("");
 
-  const activeTeacherId = teachers.some((t) => t.id === selectedTeacherId)
-    ? selectedTeacherId
-    : (teachers[0]?.id ?? "");
 
   const [examTitle, setExamTitle] = useState("");
   const [examDesc, setExamDesc] = useState("");
@@ -3632,8 +3629,8 @@ export function AdminScreen() {
     e.preventDefault();
     setCourseError("");
     setCourseSuccess("");
-    if (!activeTeacherId) {
-      setCourseError(t("يرجى إضافة مدرس أولاً قبل رفع الكورسات"));
+    if (!coursePackageId) {
+      setCourseError(t("اختر الباقة — المقرر يظهر للطلاب المشتركين فيها"));
       return;
     }
 
@@ -3646,10 +3643,10 @@ export function AdminScreen() {
         type: "VIDEO",
         fileName: "",
         fileSize: "",
-        assignedTeacherId: activeTeacherId,
         storageUrl: "",
         status: courseStatus,
-        ...(coursePackageId ? { packageId: coursePackageId } : {}),
+        packageId: coursePackageId,
+        ...(selectedTeacherId ? { assignedTeacherId: selectedTeacherId } : {}),
       });
 
       setCourseTitle("");
@@ -4009,33 +4006,30 @@ export function AdminScreen() {
 
   <form onSubmit={handleUploadCourse} className="mt-4 space-y-3">
     <div className="space-y-1.5">
-      <Label>{t("اختر المدرس المستلم (تخصيص الماتيريال)")}</Label>
+      <Label>{t("اختر المدرس (اختياري)")}</Label>
       <select
-        value={activeTeacherId}
+        value={selectedTeacherId}
         onChange={(e) => setSelectedTeacherId(e.target.value)}
-        required
         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
       >
-        {teachers.length === 0 ? (
-          <option value="">{t("لا يوجد مدرسون — أضف مدرساً أولاً")}</option>
-        ) : (
-          teachers.map((teacher) => (
-            <option key={teacher.id} value={teacher.id}>
-              {teacher.fullName} ({teacher.specialty ?? t("مدرس")})
-            </option>
-          ))
-        )}
+        <option value="">{t("بدون مدرس محدد")}</option>
+        {teachers.map((teacher) => (
+          <option key={teacher.id} value={teacher.id}>
+            {teacher.fullName} ({teacher.specialty ?? t("مدرس")})
+          </option>
+        ))}
       </select>
     </div>
 
     <div className="space-y-1.5">
-      <Label>{t("ربط بباقة (اختياري) — تظهر تلقائياً للمشتركين فيها")}</Label>
+      <Label>{t("الباقة (إجباري) — تظهر تلقائياً للمشتركين فيها")}</Label>
       <select
         value={coursePackageId}
         onChange={(e) => setCoursePackageId(e.target.value)}
+        required
         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
       >
-        <option value="">{t("بدون باقة — تظهر لطلاب المدرس المربوطين به فقط")}</option>
+        <option value="">{t("اختر الباقة...")}</option>
         {adminPackages.map((p) => (
           <option key={p.id} value={p.id}>
             {p.nameAr}{p.category === "calls" ? " — " + t("مكالمات") : ""}
@@ -4087,7 +4081,7 @@ export function AdminScreen() {
     <Button
       type="submit"
       className="w-full"
-      disabled={teachers.length === 0 || courseUploading}
+      disabled={courseUploading}
     >
       <Upload className="size-4" />
       {courseUploading
@@ -5076,7 +5070,7 @@ export function AdminScreen() {
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{m.description}</p>
                         <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-muted-foreground">
-                          <span>{t("المدرس")}: {m.assignedTeacherName}</span>
+                          {m.assignedTeacherName && <span>{t("المدرس")}: {m.assignedTeacherName}</span>}
                           {m.packageName && <span className="font-bold text-brand">{t("الباقة")}: {m.packageName}</span>}
                           <span>{new Date(m.createdAt).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" })}</span>
                           {m.fileSize && <span className="font-lat">{m.fileSize}</span>}
@@ -9032,7 +9026,7 @@ export function CoursesScreen() {
               <h2 className="mt-3 font-bold">{m.title}</h2>
               <p className="mt-1 text-xs text-muted-foreground">{m.description}</p>
               <p className="mt-2 text-xs text-muted-foreground">
-                {t("المدرس")}: {m.assignedTeacherName}{m.fileSize ? ` · ${m.fileSize}` : ""}
+                {m.assignedTeacherName ? `${t("المدرس")}: ${m.assignedTeacherName}` : t("مقرر الباقة")}{m.fileSize ? ` · ${m.fileSize}` : ""}
                 {(m.attachments?.length ?? 0) > 0 && (
                   <Badge tone="brand" className="mr-1.5">{1 + m.attachments!.length} {t("ملفات")}</Badge>
                 )}

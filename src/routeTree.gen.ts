@@ -35,6 +35,7 @@ import { Route as SessionsRouteImport } from './routes/sessions'
 import { Route as SubscribeRouteImport } from './routes/subscribe'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as TeacherRouteImport } from './routes/teacher'
+import { Route as VerifyPhoneRouteImport } from './routes/verify-phone'
 import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as PackagesTypeRouteImport } from './routes/packages.$type'
@@ -169,6 +170,11 @@ const TeacherRoute = TeacherRouteImport.update({
   path: '/teacher',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VerifyPhoneRoute = VerifyPhoneRouteImport.update({
+  id: '/verify-phone',
+  path: '/verify-phone',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WalletRoute = WalletRouteImport.update({
   id: '/wallet',
   path: '/wallet',
@@ -212,6 +218,7 @@ export interface FileRoutesByFullPath {
   '/subscribe': typeof SubscribeRoute
   '/support': typeof SupportRoute
   '/teacher': typeof TeacherRoute
+  '/verify-phone': typeof VerifyPhoneRoute
   '/wallet': typeof WalletRoute
   '/workspace': typeof WorkspaceRoute
   '/packages/$type': typeof PackagesTypeRoute
@@ -243,6 +250,7 @@ export interface FileRoutesByTo {
   '/subscribe': typeof SubscribeRoute
   '/support': typeof SupportRoute
   '/teacher': typeof TeacherRoute
+  '/verify-phone': typeof VerifyPhoneRoute
   '/wallet': typeof WalletRoute
   '/workspace': typeof WorkspaceRoute
   '/packages/$type': typeof PackagesTypeRoute
@@ -275,6 +283,7 @@ export interface FileRoutesById {
   '/subscribe': typeof SubscribeRoute
   '/support': typeof SupportRoute
   '/teacher': typeof TeacherRoute
+  '/verify-phone': typeof VerifyPhoneRoute
   '/wallet': typeof WalletRoute
   '/workspace': typeof WorkspaceRoute
   '/packages/$type': typeof PackagesTypeRoute
@@ -308,6 +317,7 @@ export interface FileRouteTypes {
     | '/subscribe'
     | '/support'
     | '/teacher'
+    | '/verify-phone'
     | '/wallet'
     | '/workspace'
     | '/packages/$type'
@@ -339,6 +349,7 @@ export interface FileRouteTypes {
     | '/subscribe'
     | '/support'
     | '/teacher'
+    | '/verify-phone'
     | '/wallet'
     | '/workspace'
     | '/packages/$type'
@@ -370,6 +381,7 @@ export interface FileRouteTypes {
     | '/subscribe'
     | '/support'
     | '/teacher'
+    | '/verify-phone'
     | '/wallet'
     | '/workspace'
     | '/packages/$type'
@@ -402,6 +414,7 @@ export interface RootRouteChildren {
   SubscribeRoute: typeof SubscribeRoute
   SupportRoute: typeof SupportRoute
   TeacherRoute: typeof TeacherRoute
+  VerifyPhoneRoute: typeof VerifyPhoneRoute
   WalletRoute: typeof WalletRoute
   WorkspaceRoute: typeof WorkspaceRoute
   PackagesTypeRoute: typeof PackagesTypeRoute
@@ -591,6 +604,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeacherRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verify-phone': {
+      id: '/verify-phone'
+      path: '/verify-phone'
+      fullPath: '/verify-phone'
+      preLoaderRoute: typeof VerifyPhoneRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/wallet': {
       id: '/wallet'
       path: '/wallet'
@@ -642,6 +662,7 @@ const rootRouteChildren: RootRouteChildren = {
   SubscribeRoute: SubscribeRoute,
   SupportRoute: SupportRoute,
   TeacherRoute: TeacherRoute,
+  VerifyPhoneRoute: VerifyPhoneRoute,
   WalletRoute: WalletRoute,
   WorkspaceRoute: WorkspaceRoute,
   PackagesTypeRoute: PackagesTypeRoute,

@@ -31,6 +31,11 @@ function LoginPage() {
       const targetRoute = getHomeRouteForRole(loggedInUser.role);
       navigate({ to: targetRoute });
     } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === "PHONE_NOT_VERIFIED") {
+        navigate({ to: "/verify-phone", search: { phone: identifier } });
+        return;
+      }
       setError(err instanceof Error ? err.message : t("فشل تسجيل الدخول — تأكد من رقم الهاتف وكلمة المرور"));
     } finally {
       setLoading(false);

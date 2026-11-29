@@ -5894,6 +5894,107 @@ interface MeetingIssue {
   issue: "missing" | "jitsi" | "other";
 }
 
+function WhatsAppHealthCard() {
+  const { t } = useI18n();
+  const [wa, setWa] = useState<{ state: "offline" | "qr" | "connecting" | "connected"; qr: string | null; phone: string | null } | null>(null);
+  const [testPhone, setTestPhone] = useState("");
+  const [testMsg, setTestMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let stop = false;
+    const poll = () => {
+      apiFetch<{ state: "offline" | "qr" | "connecting" | "connected"; qr: string | null; phone: string | null }>("/api/admin/wa/status")
+        .then((r) => { if (!stop) setWa(r); })
+        .catch(() => { if (!stop) setWa(null); });
+    };
+    poll();
+    const timer = setInterval(poll, 5000);
+    return () => { stop = true; clearInterval(timer); };
+  }, []);
+
+  async function sendTest() {
+    if (!testPhone.trim()) return;
+    setBusy(true);
+    setTestMsg("");
+    try {
+      await apiFetch("/api/admin/wa/test", { method: "POST", body: { phone: testPhone.trim() } });
+      setTestMsg(t("✅ تم الإرسال — شيك على الرقم"));
+    } catch (e) {
+      setTestMsg(e instanceof Error ? e.message : t("فشل الإرسال"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function logout() {
+    if (!confirm(t("فصل واتساب ومسح الجلسة؟ هتحتاج تمسح QR من جديد"))) return;
+    setBusy(true);
+    try {
+      await apiFetch("/api/admin/wa/logout", { method: "POST" });
+    } catch {}
+    setBusy(false);
+  }
+
+  const STATE_LABEL: Record<string, { label: string; tone: string }> = {
+    connected: { label: t("متصل ✓"), tone: "bg-sage/15 text-sage" },
+    qr: { label: t("في انتظار مسح الـ QR"), tone: "bg-gold/15 text-gold" },
+    connecting: { label: t("جاري الاتصال..."), tone: "bg-muted text-muted-foreground" },
+    offline: { label: t("غير متصل"), tone: "bg-danger/10 text-danger" },
+  };
+  const st = (wa ? STATE_LABEL[wa.state] : undefined) ?? STATE_LABEL["offline"]!;
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 font-bold">
+          <MessageCircle className="size-5 text-[#128C7E]" /> {t("بوت واتساب — تأكيد الأرقام وتذكير الحصص")}
+        </h3>
+        <span className={`rounded-full px-3 py-1 text-xs font-bold ${st.tone}`}>{st.label}</span>
+      </div>
+
+      {wa?.state === "qr" && wa.qr && (
+        <div className="mt-4 rounded-xl border border-gold/30 bg-gold/5 p-4 text-center">
+          <p className="mb-3 text-sm font-bold">{t("امسح الـ QR ده من موبايل رقم البوت (+20 150 701 9949)")}</p>
+          <p className="mb-3 text-xs text-muted-foreground">{t("واتساب → الإعدادات → الأجهزة المرتبطة → ربط جهاز")}</p>
+          <img src={wa.qr} alt="WhatsApp QR" className="mx-auto w-64 rounded-lg border border-border" />
+          <p className="mt-2 text-[11px] text-muted-foreground">{t("الـ QR بيتجدد تلقائياً كل شوية — لو انتهى استنى اللي بعده")}</p>
+        </div>
+      )}
+
+      {wa?.state === "connected" && (
+        <div className="mt-3 space-y-3">
+          <p className="rounded-lg bg-sage/10 p-3 text-sm font-semibold text-sage">
+            ✓ {t("البوت متصل برقم")} <b dir="ltr" className="font-lat">+{wa.phone}</b> — {t("أكواد التأكيد وتذكيرات الحصص شغالة")}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              dir="ltr"
+              value={testPhone}
+              onChange={(e) => setTestPhone(e.target.value)}
+              placeholder="01xxxxxxxxx"
+              className="h-9 w-44 text-start text-xs"
+            />
+            <Button variant="secondary" className="min-h-9 px-3 text-xs" disabled={busy} onClick={sendTest}>
+              {t("إرسال رسالة تجريبية")}
+            </Button>
+            <button type="button" onClick={logout} className="ms-auto text-xs font-semibold text-danger hover:underline">
+              {t("فصل واتساب")}
+            </button>
+          </div>
+          {testMsg && <p className="text-xs font-semibold text-muted-foreground">{testMsg}</p>}
+        </div>
+      )}
+
+      {(wa?.state === "offline" || wa?.state === "connecting" || !wa) && (
+        <p className="mt-3 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+          {t("البوت مش متصل — السيرفر بيحاول يوصل تلقائياً. لو فضل كده، الـ QR هيظهر هنا أول ما يجهز. تأكد إن الباك اترفع فيه مكتبة Baileys واتعمله restart.")}
+        </p>
+      )}
+    </Card>
+  );
+}
+
 function AdminMeetingsHealthSection() {
   const { t } = useI18n();
   const [health, setHealth] = useState<ZoomHealth | null>(null);
@@ -5995,6 +6096,9 @@ function AdminMeetingsHealthSection() {
           </div>
         )}
       </Card>
+
+      {/* WhatsApp bot */}
+      <WhatsAppHealthCard />
 
       {/* Non-Zoom links */}
       <Card>

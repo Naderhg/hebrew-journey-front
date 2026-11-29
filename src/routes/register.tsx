@@ -29,7 +29,7 @@ function RegisterPage() {
     setLoading(true);
     try {
       await register({ phone, password, fullName, learningLanguage });
-      navigate({ to: "/login" });
+      navigate({ to: "/verify-phone", search: { phone } });
     } catch (err) {
       setError(err instanceof Error ? err.message : t("تعذر إنشاء الحساب، تأكد من اتصال السيرفر"));
     } finally {

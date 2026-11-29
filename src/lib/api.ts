@@ -110,13 +110,19 @@ export async function apiFetch<T = unknown>(path: string, options: FetchOptions 
   }
 
   if (!res.ok) {
-    let error: { error?: string; message?: string };
+    let error: { error?: string; message?: string; code?: string };
     try {
       error = await res.json();
     } catch {
       error = { error: `HTTP ${res.status}` };
     }
-    throw new Error(error.error ?? error.message ?? `HTTP ${res.status}`);
+    const err = new Error(error.error ?? error.message ?? `HTTP ${res.status}`) as Error & {
+      code?: string | undefined;
+      status?: number;
+    };
+    err.code = error.code;
+    err.status = res.status;
+    throw err;
   }
 
   if (res.status === 204) return undefined as T;

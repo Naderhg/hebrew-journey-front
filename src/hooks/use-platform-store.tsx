@@ -145,8 +145,9 @@ export interface Exam {
   type: ExamType;
   questions: ExamQuestions;
   status: PublishStatus;
-  assignedTeacherId?: string;
-  assignedTeacherName?: string;
+  assignedTeacherId?: string | null;
+  assignedTeacherName?: string | null;
+  targetStudents?: { id: string; fullName: string }[];
   createdByName?: string;
   resultsCount?: number;
   myResult?: {
@@ -225,7 +226,8 @@ interface CreateExamInput {
   description: string;
   type: ExamType;
   questions: ExamQuestions;
-  assignedTeacherId: string;
+  studentIds: string[];
+  assignedTeacherId?: string | null;
   status: PublishStatus;
 }
 
@@ -1820,13 +1822,14 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
   }
 
   async function addExam(input: CreateExamInput): Promise<Exam> {
-    const res = await apiFetch<{ exam: Exam }>("/api/admin/exams", {
+    const res = await apiFetch<{ exam: Exam & { targets?: { student: { id: string; fullName: string } }[] } }>("/api/admin/exams", {
       method: "POST",
       body: input,
     });
     const exam: Exam = {
       ...res.exam,
-      assignedTeacherId: res.exam.assignedTeacherId ?? input.assignedTeacherId,
+      assignedTeacherId: res.exam.assignedTeacherId ?? input.assignedTeacherId ?? null,
+      targetStudents: res.exam.targetStudents ?? res.exam.targets?.map((tg) => ({ id: tg.student.id, fullName: tg.student.fullName })) ?? [],
       resultsCount: 0,
     };
     setExams((prev) => [exam, ...prev]);

@@ -3533,7 +3533,8 @@ export function AdminScreen() {
   const [examTitle, setExamTitle] = useState("");
   const [examDesc, setExamDesc] = useState("");
   const [examType, setExamType] = useState<ExamType>("translation");
-  const [examTeacherId, setExamTeacherId] = useState<string>("");
+  const [examStudentIds, setExamStudentIds] = useState<string[]>([]);
+  const [examStudentSearch, setExamStudentSearch] = useState("");
   const [examStatus, setExamStatusSel] = useState<PublishStatus>("DRAFT");
   const [examParagraph, setExamParagraph] = useState("");
   const [examItemsText, setExamItemsText] = useState("");
@@ -3544,10 +3545,6 @@ export function AdminScreen() {
   const [examSubmitting, setExamSubmitting] = useState(false);
   const [examSuccess, setExamSuccess] = useState("");
   const [examError, setExamError] = useState("");
-
-  const activeExamTeacherId = teachers.some((t) => t.id === examTeacherId)
-    ? examTeacherId
-    : (teachers[0]?.id ?? "");
 
   const studentsList = users.filter((u) => u.role === "STUDENT");
   const [assignStudentId, setAssignStudentId] = useState("");
@@ -3667,8 +3664,8 @@ export function AdminScreen() {
     e.preventDefault();
     setExamError("");
     setExamSuccess("");
-    if (!activeExamTeacherId) {
-      setExamError(t("يرجى إضافة مدرس أولاً قبل إنشاء الامتحانات"));
+    if (examStudentIds.length === 0) {
+      setExamError(t("اختر طالب واحد على الأقل — الامتحان هيظهر للطلاب المحددين بس"));
       return;
     }
 
@@ -3709,7 +3706,7 @@ export function AdminScreen() {
           ...(audioUrl ? { audioUrl } : {}),
           ...(items.length ? { items } : {}),
         },
-        assignedTeacherId: activeExamTeacherId,
+        studentIds: examStudentIds,
         status: examStatus,
       });
 
@@ -3721,10 +3718,12 @@ export function AdminScreen() {
       setExamAudioFile(null);
       setExamRecordedBlob(null);
       setExamQuestions([]);
+      setExamStudentIds([]);
+      setExamStudentSearch("");
       setExamSuccess(
         examStatus === "PUBLISHED"
-          ? t("تم إنشاء الامتحان ونشره — يظهر الآن للمدرس والطلاب المربوطين به.")
-          : t("تم حفظ الامتحان كمسودة — فعّل زر النشر ليظهر للمدرس والطلاب."),
+          ? t("تم إنشاء الامتحان ونشره — يظهر الآن للطلاب المحددين فقط.")
+          : t("تم حفظ الامتحان كمسودة — فعّل زر النشر ليظهر للطلاب المحددين."),
       );
     } catch (err) {
       setExamError(err instanceof Error ? err.message : t("فشل إنشاء الامتحان"));
@@ -4139,39 +4138,89 @@ export function AdminScreen() {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1.5">
-            <Label>{t("نوع الامتحان")}</Label>
-            <select
-              value={examType}
-              onChange={(e) => setExamType(e.target.value as ExamType)}
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            >
-              <option value="translation">{t("ترجمة (نص ↔ نص)")}</option>
-              <option value="reading">{t("قراءة وفهم")}</option>
-              <option value="speaking">{t("فقرة مكتوبة — الطالب يسجل صوته")}</option>
-              <option value="listening">{t("استماع — صوت الأدمن + كتابة")}</option>
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t("المدرس المستلم")}</Label>
-            <select
-              value={activeExamTeacherId}
-              onChange={(e) => setExamTeacherId(e.target.value)}
-              required
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            >
-              {teachers.length === 0 ? (
-                <option value="">{t("لا يوجد مدرسون — أضف مدرساً أولاً")}</option>
-              ) : (
-                teachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.fullName}
-                  </option>
-                ))
+        <div className="space-y-1.5">
+          <Label>{t("نوع الامتحان")}</Label>
+          <select
+            value={examType}
+            onChange={(e) => setExamType(e.target.value as ExamType)}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="translation">{t("ترجمة (نص ↔ نص)")}</option>
+            <option value="reading">{t("قراءة وفهم")}</option>
+            <option value="speaking">{t("فقرة مكتوبة — الطالب يسجل صوته")}</option>
+            <option value="listening">{t("استماع — صوت الأدمن + كتابة")}</option>
+          </select>
+        </div>
+
+        {/* Target students — only these students see the exam */}
+        <div className="space-y-2 rounded-md border border-dashed border-brand/40 bg-brand/5 p-3">
+          <Label>{t("الطلاب المستهدفون (إجباري) — الامتحان يظهر لهم هم فقط")}</Label>
+
+          {examStudentIds.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {examStudentIds.map((sid) => {
+                const st = studentsList.find((u) => u.id === sid);
+                return (
+                  <span key={sid} className="inline-flex items-center gap-1 rounded-full bg-brand px-2.5 py-1 text-xs font-bold text-primary-foreground">
+                    {st?.fullName ?? sid}
+                    <button
+                      type="button"
+                      onClick={() => setExamStudentIds((p) => p.filter((x) => x !== sid))}
+                      className="grid size-4 place-items-center rounded-full hover:bg-white/20"
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          <Input
+            value={examStudentSearch}
+            onChange={(e) => setExamStudentSearch(e.target.value)}
+            placeholder={t("ابحث عن طالب بالاسم أو رقم الهاتف...")}
+          />
+
+          {examStudentSearch.trim() && (
+            <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border border-border bg-background p-1.5">
+              {studentsList
+                .filter((s) => {
+                  const q = examStudentSearch.trim().toLowerCase();
+                  return (
+                    !examStudentIds.includes(s.id) &&
+                    (`${s.fullName} ${s.phone ?? ""}`.toLowerCase().includes(q))
+                  );
+                })
+                .slice(0, 15)
+                .map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setExamStudentIds((p) => [...p, s.id]);
+                      setExamStudentSearch("");
+                    }}
+                    className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-right text-sm hover:bg-brand/10"
+                  >
+                    <span className="font-semibold">{s.fullName}</span>
+                    <span dir="ltr" className="font-lat text-xs text-muted-foreground">{s.phone}</span>
+                  </button>
+                ))}
+              {studentsList.filter((s) => {
+                const q = examStudentSearch.trim().toLowerCase();
+                return !examStudentIds.includes(s.id) && `${s.fullName} ${s.phone ?? ""}`.toLowerCase().includes(q);
+              }).length === 0 && (
+                <p className="px-2 py-3 text-center text-xs text-muted-foreground">{t("لا توجد نتائج")}</p>
               )}
-            </select>
-          </div>
+            </div>
+          )}
+
+          <small className="block text-muted-foreground">
+            {examStudentIds.length === 0
+              ? t("لم يتم اختيار أي طالب بعد — ابحث واختر من القائمة")
+              : `${t("تم اختيار")} ${examStudentIds.length} ${t("طالب")}`}
+          </small>
         </div>
 
         {(examType === "translation" || examType === "reading") && (
@@ -5197,10 +5246,21 @@ export function AdminScreen() {
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{exam.description || t("بدون وصف")}</p>
                         <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-muted-foreground">
-                          <span>{t("المدرس")}: {exam.assignedTeacherName ?? "—"}</span>
+                          {exam.assignedTeacherName && <span>{t("المدرس")}: {exam.assignedTeacherName}</span>}
                           <span>{new Date(exam.createdAt).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" })}</span>
                           <span>{t("التسليمات")}: {exam.resultsCount ?? 0}</span>
                         </div>
+                        {(exam.targetStudents?.length ?? 0) > 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] font-bold text-muted-foreground">{t("يظهر لـ")}:</span>
+                            {exam.targetStudents!.slice(0, 6).map((s) => (
+                              <span key={s.id} className="rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-semibold text-brand">{s.fullName}</span>
+                            ))}
+                            {exam.targetStudents!.length > 6 && (
+                              <span className="text-[10px] text-muted-foreground">+{exam.targetStudents!.length - 6}</span>
+                            )}
+                          </div>
+                        )}
                         {exam.questions.audioUrl && (
                           <audio controls src={mediaSrc(exam.questions.audioUrl)} className="mt-2 h-8 w-56" />
                         )}
@@ -9185,6 +9245,7 @@ export function ExamsScreen() {
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [qIndex, setQIndex] = useState(0);
 
   const openExam = exams.find((e) => e.id === openExamId) ?? null;
 
@@ -9194,6 +9255,7 @@ export function ExamsScreen() {
     setWrittenText("");
     setRecordedBlob(null);
     setSubmitError("");
+    setQIndex(0);
   }
 
   async function handleSubmit(exam: Exam) {
@@ -9269,7 +9331,8 @@ export function ExamsScreen() {
                       )}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {exam.description || t("بدون وصف")} · {t("المدرس")}: {exam.assignedTeacherName ?? "—"}
+                      {exam.description || t("بدون وصف")}
+                      {exam.assignedTeacherName ? ` · ${t("المدرس")}: ${exam.assignedTeacherName}` : ""}
                     </p>
                     {exam.myResult?.feedback && (
                       <p className="mt-1 rounded-sm bg-sage/10 px-2 py-1 text-xs text-sage">
@@ -9425,9 +9488,59 @@ export function ExamsScreen() {
                         </>
                       )}
 
-                      {(exam.type === "translation" || exam.type === "reading") && (
-                        <div className="space-y-3">
-                          {(exam.questions.items ?? []).map((item, idx) => (
+                      {(exam.type === "translation" || exam.type === "reading") && (() => {
+                        const items = exam.questions.items ?? [];
+                        const totalQ = items.length;
+                        const safeIdx = Math.min(qIndex, Math.max(0, totalQ - 1));
+                        const answeredCount = items.filter((_, i) => (answers[i] ?? "") !== "").length;
+
+                        if (totalQ === 0) {
+                          return (
+                            <textarea
+                              value={writtenText}
+                              onChange={(e) => setWrittenText(e.target.value)}
+                              dir="rtl"
+                              className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
+                              placeholder={t("اكتب إجابتك هنا...")}
+                            />
+                          );
+                        }
+
+                        const item = items[safeIdx]!;
+                        const idx = safeIdx;
+                        const isLast = safeIdx === totalQ - 1;
+                        const currentAnswered = (answers[idx] ?? "") !== "";
+
+                        return (
+                          <div className="space-y-3">
+                            {/* progress header */}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-brand">
+                                {t("سؤال")} {safeIdx + 1} {t("من")} {totalQ}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {t("أجبت على")} {answeredCount}/{totalQ}
+                              </span>
+                            </div>
+                            <div className="flex gap-1">
+                              {items.map((_, dotI) => (
+                                <button
+                                  key={dotI}
+                                  type="button"
+                                  onClick={() => setQIndex(dotI)}
+                                  title={`${t("سؤال")} ${dotI + 1}`}
+                                  className={`h-1.5 flex-1 rounded-full transition-colors ${
+                                    dotI === safeIdx
+                                      ? "bg-brand"
+                                      : (answers[dotI] ?? "") !== ""
+                                        ? "bg-sage/60"
+                                        : "bg-muted"
+                                  }`}
+                                />
+                              ))}
+                            </div>
+
+                            {/* current question card */}
                             <div key={idx} className="rounded-md border border-border bg-background/60 p-3">
                               <div className="flex items-start justify-between gap-2">
                                 <p dir="rtl" className="flex-1 font-he text-sm font-semibold">
@@ -9493,18 +9606,45 @@ export function ExamsScreen() {
                                 />
                               )}
                             </div>
-                          ))}
-                          {(exam.questions.items ?? []).length === 0 && (
-                            <textarea
-                              value={writtenText}
-                              onChange={(e) => setWrittenText(e.target.value)}
-                              dir="rtl"
-                              className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
-                              placeholder={t("اكتب إجابتك هنا...")}
-                            />
-                          )}
-                        </div>
-                      )}
+
+                            {/* prev / next / submit navigation */}
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                disabled={safeIdx === 0}
+                                onClick={() => setQIndex(safeIdx - 1)}
+                              >
+                                {t("السابق")}
+                              </Button>
+                              {!isLast ? (
+                                <Button
+                                  type="button"
+                                  className="flex-1"
+                                  onClick={() => setQIndex(safeIdx + 1)}
+                                >
+                                  {t("التالي")}
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  className="flex-1"
+                                  disabled={submitting}
+                                  onClick={() => handleSubmit(exam)}
+                                >
+                                  <Send className="size-4" />
+                                  {submitting ? t("جاري التسليم...") : t("تسليم الامتحان")}
+                                </Button>
+                              )}
+                            </div>
+                            {isLast && answeredCount < totalQ && (
+                              <p className="text-center text-[11px] text-gold">
+                                {t("في")} {totalQ - answeredCount} {t("أسئلة لسه مُجبتش عليها — تقدر ترجعلها من الشريط فوق")}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {exam.type === "speaking" && (
                         <AudioRecorder
@@ -9519,14 +9659,18 @@ export function ExamsScreen() {
                         </p>
                       )}
 
-                      <Button
-                        className="w-full"
-                        disabled={submitting}
-                        onClick={() => handleSubmit(exam)}
-                      >
-                        <Send className="size-4" />
-                        {submitting ? t("جاري التسليم...") : t("تسليم الامتحان")}
-                      </Button>
+                      {(exam.type === "listening" ||
+                        exam.type === "speaking" ||
+                        (exam.questions.items ?? []).length === 0) && (
+                        <Button
+                          className="w-full"
+                          disabled={submitting}
+                          onClick={() => handleSubmit(exam)}
+                        >
+                          <Send className="size-4" />
+                          {submitting ? t("جاري التسليم...") : t("تسليم الامتحان")}
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

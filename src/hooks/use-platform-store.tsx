@@ -889,6 +889,7 @@ export interface HomeworkSub {
   status: string; // submitted | late | graded
   grade?: number | null;
   feedback?: string | null;
+  feedbackAudioUrl?: string | null;
   submittedAt?: string | null;
   gradedAt?: string | null;
 }
@@ -1250,6 +1251,8 @@ interface PlatformStoreValue {
   fetchTeacherAttendance: () => Promise<void>;
   recordTeacherAttendance: (input: { scheduleId: string; studentId: string; status: string; notes?: string; date?: string }) => Promise<void>;
   createHomework: (input: { title: string; description?: string; hebrewText?: string; type?: string; questions?: unknown; studentId?: string; groupName?: string; dueDate?: string }) => Promise<void>;
+  editHomework: (id: string, input: { title?: string; description?: string | null; hebrewText?: string | null; type?: string; questions?: unknown; studentId?: string | null; groupName?: string | null; dueDate?: string | null }) => Promise<void>;
+  deleteHomework: (id: string) => Promise<void>;
   gradeHomework: (id: string, input: { status?: string; grade?: number; feedback?: string }) => Promise<void>;
   updateStudentSkill: (studentId: string, input: { skill: string; score: number; notes?: string }) => Promise<void>;
   fetchStudentReport: (studentId: string) => Promise<StudentReport | null>;
@@ -1299,7 +1302,7 @@ interface PlatformStoreValue {
   updateWorkspaceBlock: (id: string, input: { type?: WorkspaceBlockType; content?: string; checked?: boolean; mediaUrl?: string | null; fileName?: string | null }) => Promise<void>;
   deleteWorkspaceBlock: (id: string) => Promise<void>;
   reorderWorkspaceBlocks: (pageId: string, blockIds: string[]) => Promise<void>;
-  gradeHomeworkSubmission: (submissionId: string, input: { grade?: number; feedback?: string }) => Promise<void>;
+  gradeHomeworkSubmission: (submissionId: string, input: { grade?: number; feedback?: string; feedbackAudioUrl?: string }) => Promise<void>;
   submitPlacementResult: (scorePercent: number, level: string, answers?: PlacementAnswerEntry[]) => Promise<void>;
   // Billing / bookings
   fetchMyBilling: () => Promise<void>;
@@ -2171,6 +2174,17 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
     if (res?.homework) setTeacherHomework(res.homework);
   }
 
+  async function editHomework(id: string, input: { title?: string; description?: string | null; hebrewText?: string | null; type?: string; questions?: unknown; studentId?: string | null; groupName?: string | null; dueDate?: string | null }) {
+    await apiFetch(`/api/teacher/homework/${id}`, { method: "PUT", body: input });
+    const res = await apiFetch<{ homework: Homework[] }>("/api/teacher/homework");
+    if (res?.homework) setTeacherHomework(res.homework);
+  }
+
+  async function deleteHomework(id: string) {
+    await apiFetch(`/api/teacher/homework/${id}`, { method: "DELETE" });
+    setTeacherHomework((prev) => prev.filter((h) => h.id !== id));
+  }
+
   async function gradeHomework(id: string, input: { status?: string; grade?: number; feedback?: string }) {
     await apiFetch(`/api/teacher/homework/${id}`, { method: "PATCH", body: input });
     const res = await apiFetch<{ homework: Homework[] }>("/api/teacher/homework");
@@ -2477,7 +2491,7 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  async function gradeHomeworkSubmission(submissionId: string, input: { grade?: number; feedback?: string }) {
+  async function gradeHomeworkSubmission(submissionId: string, input: { grade?: number; feedback?: string; feedbackAudioUrl?: string }) {
     await apiFetch(`/api/teacher/homework/submissions/${submissionId}`, { method: "PATCH", body: input });
     const res = await apiFetch<{ homework: Homework[] }>("/api/teacher/homework");
     if (res?.homework) setTeacherHomework(res.homework);
@@ -2982,6 +2996,8 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
         fetchTeacherAttendance,
         recordTeacherAttendance,
         createHomework,
+        editHomework,
+        deleteHomework,
         gradeHomework,
         updateStudentSkill,
         fetchStudentReport,

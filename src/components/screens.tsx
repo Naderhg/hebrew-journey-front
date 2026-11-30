@@ -36,6 +36,7 @@ import {
   MessageCircle,
   Mic,
   Paperclip,
+  Pencil,
   Plus,
   Search,
   Send,
@@ -87,6 +88,7 @@ import {
   type GroupItem,
   type ChatMsg,
   type ChatMediaInput,
+  type Homework,
 } from "../hooks/use-platform-store";
 import { useAuth } from "../hooks/use-auth";
 import { ROLE_LABELS, updateProfile, type UserRole } from "../lib/auth";
@@ -1617,6 +1619,8 @@ export function TeacherScreen() {
     fetchTeacherAttendance,
     recordTeacherAttendance,
     createHomework,
+    editHomework,
+    deleteHomework,
     gradeHomework,
     gradeHomeworkSubmission,
     updateStudentSkill,
@@ -1667,6 +1671,8 @@ export function TeacherScreen() {
   const [hwType, setHwType] = useState<ExamType>("translation");
   const [hwItems, setHwItems] = useState<ExamQuestionItem[]>([]);
   const [hwAudioBlob, setHwAudioBlob] = useState<Blob | null>(null);
+  const [editingHwId, setEditingHwId] = useState<string | null>(null);
+  const [hwFeedbackBlobs, setHwFeedbackBlobs] = useState<Record<string, Blob>>({});
 
   // Attendance
   const [attScheduleId, setAttScheduleId] = useState("");
@@ -1781,6 +1787,27 @@ export function TeacherScreen() {
   const selectedStudent = teacherStudents.find((s) => s.id === selectedStudentId) ?? null;
   const groups = Array.from(new Set(teacherStudents.map((s) => s.groupName).filter(Boolean))) as string[];
 
+  function resetHwForm() {
+    setHwTitle(""); setHwDesc(""); setHwHebrew(""); setHwStudentId(""); setHwGroup(""); setHwDue("");
+    setHwType("translation"); setHwItems([]); setHwAudioBlob(null);
+    setEditingHwId(null);
+    setShowHwForm(false);
+  }
+
+  function startEditHw(hw: Homework) {
+    setEditingHwId(hw.id);
+    setHwTitle(hw.title);
+    setHwDesc(hw.description ?? "");
+    setHwHebrew(hw.hebrewText ?? "");
+    setHwStudentId(hw.studentId ?? "");
+    setHwGroup(hw.groupName ?? "");
+    setHwDue(hw.dueDate ? hw.dueDate.slice(0, 10) : "");
+    setHwType((hw.type as ExamType) ?? "translation");
+    setHwItems(hw.questions?.items ?? []);
+    setHwAudioBlob(null);
+    setShowHwForm(true);
+  }
+
   async function handleCreateHomework(e: React.FormEvent) {
     e.preventDefault();
     setHwSaving(true);
@@ -1798,23 +1825,46 @@ export function TeacherScreen() {
           options: q.type === "truefalse" ? ["صح", "خطأ"] : (q.options ?? []).filter((o) => o.trim()),
           points: q.points ?? 1,
         }));
-      await createHomework({
-        title: hwTitle,
-        ...(hwDesc ? { description: hwDesc } : {}),
-        ...(hwHebrew ? { hebrewText: hwHebrew } : {}),
-        type: hwType,
-        questions: {
+
+      if (editingHwId) {
+        // Edit mode — existing recordings are preserved unless a new one is made
+        const existing = teacherHomework.find((h) => h.id === editingHwId);
+        const questions: Record<string, unknown> = {
           ...(hwHebrew ? { paragraph: hwHebrew } : {}),
-          ...(hwAudioUrl ? { audioUrl: hwAudioUrl } : {}),
           items,
-        },
-        ...(hwStudentId ? { studentId: hwStudentId } : {}),
-        ...(hwGroup ? { groupName: hwGroup } : {}),
-        ...(hwDue ? { dueDate: hwDue } : {}),
-      });
-      setHwTitle(""); setHwDesc(""); setHwHebrew(""); setHwStudentId(""); setHwGroup(""); setHwDue("");
-      setHwType("translation"); setHwItems([]); setHwAudioBlob(null);
-      setShowHwForm(false);
+        };
+        if (hwAudioUrl) {
+          questions["audioUrl"] = hwAudioUrl;
+        } else if (hwType === "listening" && existing?.questions?.audioUrl) {
+          questions["audioUrl"] = existing.questions.audioUrl;
+        }
+        await editHomework(editingHwId, {
+          title: hwTitle,
+          description: hwDesc || null,
+          hebrewText: hwHebrew || null,
+          type: hwType,
+          questions,
+          studentId: hwStudentId || null,
+          groupName: hwGroup || null,
+          dueDate: hwDue || null,
+        });
+      } else {
+        await createHomework({
+          title: hwTitle,
+          ...(hwDesc ? { description: hwDesc } : {}),
+          ...(hwHebrew ? { hebrewText: hwHebrew } : {}),
+          type: hwType,
+          questions: {
+            ...(hwHebrew ? { paragraph: hwHebrew } : {}),
+            ...(hwAudioUrl ? { audioUrl: hwAudioUrl } : {}),
+            items,
+          },
+          ...(hwStudentId ? { studentId: hwStudentId } : {}),
+          ...(hwGroup ? { groupName: hwGroup } : {}),
+          ...(hwDue ? { dueDate: hwDue } : {}),
+        });
+      }
+      resetHwForm();
     } finally {
       setHwSaving(false);
     }
@@ -2424,13 +2474,18 @@ export function TeacherScreen() {
                 <h2 className="text-lg font-bold">{t("الواجبات")}</h2>
                 <p className="text-xs text-muted-foreground">{t("واجبات تنشئها لطلابك أو لمجموعة كاملة")}</p>
               </div>
-              <Button variant="secondary" className="text-xs" onClick={() => setShowHwForm(!showHwForm)}>
+              <Button variant="secondary" className="text-xs" onClick={() => (showHwForm ? resetHwForm() : setShowHwForm(true))}>
                 {showHwForm ? t("إلغاء") : t("+ واجب جديد")}
               </Button>
             </div>
 
             {showHwForm && (
               <form onSubmit={handleCreateHomework} className="mt-4 space-y-3 rounded-md border border-border bg-muted/40 p-4">
+                {editingHwId && (
+                  <p className="rounded-md bg-gold/10 px-3 py-2 text-xs font-semibold text-gold">
+                    {t("وضع التعديل — بتعدّل واجب موجود. أي تغيير في الأسئلة هيأثر على تقييم التسليمات الموجودة.")}
+                  </p>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label>{t("عنوان الواجب")}</Label>
@@ -2538,7 +2593,9 @@ export function TeacherScreen() {
                     <p className="text-xs text-muted-foreground sm:col-span-2">{t("الطالب هيسلّم تسجيلاً صوتياً — التصحيح يدوي.")}</p>
                   )}
                 </div>
-                <Button type="submit" disabled={hwSaving}>{hwSaving ? t("جاري الحفظ...") : t("إنشاء الواجب")}</Button>
+                <Button type="submit" disabled={hwSaving}>
+                  {hwSaving ? t("جاري الحفظ...") : editingHwId ? t("حفظ التعديلات") : t("إنشاء الواجب")}
+                </Button>
               </form>
             )}
           </Card>
@@ -2559,7 +2616,31 @@ export function TeacherScreen() {
                           {hw.dueDate && ` · ${t("تسليم")}: ${new Date(hw.dueDate).toLocaleDateString("ar-EG")}`}
                         </small>
                       </div>
-                      <Badge tone="muted">{hw.submissions?.length ?? 0} {t("تسليم")}</Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone="muted">{hw.submissions?.length ?? 0} {t("تسليم")}</Badge>
+                        <button
+                          type="button"
+                          title={t("تعديل الواجب")}
+                          onClick={() => startEditHw(hw)}
+                          className="rounded-md p-1.5 text-muted-foreground hover:bg-brand/10 hover:text-brand"
+                        >
+                          <Pencil className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          title={t("مسح الواجب نهائياً")}
+                          onClick={() => {
+                            const cnt = hw.submissions?.length ?? 0;
+                            const warn = cnt > 0
+                              ? `${t("مسح الواجب")} "${hw.title}"؟ ${t("هيتحذف معاه")} ${cnt} ${t("تسليم ودرجات الطلاب نهائياً — مش هتقدر ترجعهم")}`
+                              : `${t("مسح الواجب")} "${hw.title}" ${t("نهائياً؟")}`;
+                            if (confirm(warn)) deleteHomework(hw.id).catch(() => {});
+                          }}
+                          className="rounded-md p-1.5 text-muted-foreground hover:bg-danger/10 hover:text-danger"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
                     </div>
                     {hw.description && <p className="mt-2 text-xs text-muted-foreground">{hw.description}</p>}
                     {hw.hebrewText && (
@@ -2622,17 +2703,42 @@ export function TeacherScreen() {
                               />
                               <Button
                                 variant="secondary" className="min-h-8 px-3 py-1 text-xs"
-                                onClick={() => {
+                                onClick={async () => {
                                   const d = hwDrafts[sub.id];
+                                  let feedbackAudioUrl: string | undefined;
+                                  const vblob = hwFeedbackBlobs[sub.id];
+                                  if (vblob) {
+                                    try {
+                                      const file = new File([vblob], `hw-feedback-${Date.now()}.webm`, { type: vblob.type || "audio/webm" });
+                                      feedbackAudioUrl = (await uploadFile(file, "audio")).url;
+                                    } catch { /* upload failed — save text grade anyway */ }
+                                  }
                                   gradeHomeworkSubmission(sub.id, {
                                     ...(d?.grade ? { grade: Number(d.grade) } : {}),
                                     ...(d?.feedback ? { feedback: d.feedback } : {}),
+                                    ...(feedbackAudioUrl ? { feedbackAudioUrl } : {}),
+                                  }).then(() => {
+                                    setHwFeedbackBlobs((prev) => {
+                                      const next = { ...prev };
+                                      delete next[sub.id];
+                                      return next;
+                                    });
                                   }).catch(() => {});
                                 }}
                               >
                                 {t("حفظ التقييم")}
                               </Button>
                             </div>
+                            {sub.feedbackAudioUrl && !hwFeedbackBlobs[sub.id] && (
+                              <div className="mt-2 flex items-center gap-2">
+                                <small className="shrink-0 text-muted-foreground">{t("ملاحظتك الصوتية الحالية")}:</small>
+                                <audio controls src={mediaSrc(sub.feedbackAudioUrl)} className="h-8 flex-1" />
+                              </div>
+                            )}
+                            <AudioRecorder
+                              label={sub.feedbackAudioUrl || hwFeedbackBlobs[sub.id] ? t("إعادة تسجيل الملاحظة الصوتية") : t("سجّل ملاحظة صوتية للطالب (اختياري)")}
+                              onRecorded={(blob) => setHwFeedbackBlobs((prev) => ({ ...prev, [sub.id]: blob }))}
+                            />
                           </div>
                         ))
                       )}
@@ -8662,6 +8768,12 @@ export function StudentHomeworkScreen() {
                     <b className="text-sm">{t("نتيجتك")}: {sub?.grade}%</b>
                   </div>
                   {sub?.feedback && <p className="mt-1 text-sm text-muted-foreground">{t("ملاحظة المدرس")}: {sub.feedback}</p>}
+                  {sub?.feedbackAudioUrl && (
+                    <div className="mt-2 rounded-md border border-brand/30 bg-brand/5 p-2">
+                      <small className="font-semibold text-brand">{t("ملاحظة المدرس الصوتية 🔊 — اسمع النطق الصحيح:")}</small>
+                      <audio controls src={mediaSrc(sub.feedbackAudioUrl)} className="mt-1 w-full" />
+                    </div>
+                  )}
                   {sub?.submissionText && (
                     <p className="mt-2 border-t border-border pt-2 text-xs text-muted-foreground">{t("إجابتك")}: {sub.submissionText}</p>
                   )}

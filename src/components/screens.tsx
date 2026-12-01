@@ -3648,6 +3648,7 @@ export function AdminScreen() {
   const [examAudioFile, setExamAudioFile] = useState<File | null>(null);
   const [examRecordedBlob, setExamRecordedBlob] = useState<Blob | null>(null);
   const [examQuestions, setExamQuestions] = useState<ExamQuestionItem[]>([]);
+  const [examQAudios, setExamQAudios] = useState<(Blob | null)[]>([]);
   const [examSubmitting, setExamSubmitting] = useState(false);
   const [examSuccess, setExamSuccess] = useState("");
   const [examError, setExamError] = useState("");
@@ -3803,6 +3804,23 @@ export function AdminScreen() {
           });
       }
 
+      // Listening questions: upload each recorded clip and attach its URL
+      const missingAudio = items.some((q, qi) => q.type === "listening" && !examQAudios[qi] && !q.audioUrl);
+      if (missingAudio) {
+        setExamError(t("في سؤال استماع من غير تسجيل صوتي — سجّل الصوت لكل سؤال استماع قبل الإنشاء"));
+        setExamSubmitting(false);
+        return;
+      }
+      items = await Promise.all(
+        items.map(async (q, qi) => {
+          const blob = examQAudios[qi];
+          if (q.type !== "listening" || !blob) return q;
+          const file = new File([blob], `exam-listen-${Date.now()}-${qi}.webm`, { type: blob.type || "audio/webm" });
+          const uploaded = await uploadFile(file, "audio");
+          return { ...q, audioUrl: uploaded.url };
+        }),
+      );
+
       await addExam({
         title: examTitle,
         description: examDesc,
@@ -3824,6 +3842,7 @@ export function AdminScreen() {
       setExamAudioFile(null);
       setExamRecordedBlob(null);
       setExamQuestions([]);
+      setExamQAudios([]);
       setExamStudentIds([]);
       setExamStudentSearch("");
       setExamSuccess(
@@ -4352,7 +4371,7 @@ export function AdminScreen() {
               type="button"
               variant="ghost"
               className="min-h-8 px-2 text-xs"
-              onClick={() =>
+              onClick={() => {
                 setExamQuestions((prev) => [
                   ...prev,
                   {
@@ -4362,8 +4381,9 @@ export function AdminScreen() {
                     correctIndex: 0,
                     points: 1,
                   },
-                ])
-              }
+                ]);
+                setExamQAudios((prev) => [...prev, null]);
+              }}
             >
               <Plus className="size-3.5" />
               {t("إضافة سؤال")}
@@ -4380,9 +4400,10 @@ export function AdminScreen() {
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setExamQuestions((prev) => prev.filter((_, i) => i !== qi))
-                      }
+                      onClick={() => {
+                        setExamQuestions((prev) => prev.filter((_, i) => i !== qi));
+                        setExamQAudios((prev) => prev.filter((_, i) => i !== qi));
+                      }}
                       className="rounded-md p-1 text-muted-foreground hover:bg-danger/10 hover:text-danger"
                     >
                       <Trash2 className="size-3.5" />
@@ -4420,6 +4441,8 @@ export function AdminScreen() {
                       <option value="text">{t("نص حر (يدوي)")}</option>
                       <option value="mcq">{t("اختيار من متعدد (تلقائي)")}</option>
                       <option value="truefalse">{t("صح/خطأ (تلقائي)")}</option>
+                      <option value="listening">{t("استماع — صوت + إجابة نصية (يدوي)")}</option>
+                      <option value="speaking">{t("تحدث — الطالب يسجل صوته (يدوي)")}</option>
                     </select>
                     <Input
                       type="number"
@@ -4573,10 +4596,10 @@ export function AdminScreen() {
                     </div>
                   )}
 
-                  {q.type === "text" && (
+                  {(q.type === "text" || q.type === "listening") && (
                     <Input
                       className="mt-2 text-xs"
-                      placeholder={t("الإجابة المتوقعة (اختياري — للمرجعية فقط)")}
+                      placeholder={q.type === "listening" ? t("ما الذي يقوله التسجيل؟ (اختياري — للمرجعية عند التصحيح)") : t("الإجابة المتوقعة (اختياري — للمرجعية فقط)")}
                       value={q.expected ?? ""}
                       onChange={(e) =>
                         setExamQuestions((prev) =>
@@ -4586,6 +4609,37 @@ export function AdminScreen() {
                         )
                       }
                     />
+                  )}
+
+                  {q.type === "listening" && (
+                    <div className="mt-2">
+                      {examQAudios[qi] ? (
+                        <div className="flex items-center gap-2 rounded-md border border-sage/40 bg-sage/5 p-2">
+                          <audio controls src={URL.createObjectURL(examQAudios[qi]!)} className="h-8 flex-1" />
+                          <button
+                            type="button"
+                            onClick={() => setExamQAudios((prev) => prev.map((b, i) => (i === qi ? null : b)))}
+                            className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-danger/10 hover:text-danger"
+                            title={t("مسح التسجيل")}
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        </div>
+                      ) : q.audioUrl ? (
+                        <audio controls src={mediaSrc(q.audioUrl)} className="mt-1 h-8 w-full" />
+                      ) : (
+                        <AudioRecorder
+                          label={t("سجّل صوت سؤال الاستماع")}
+                          onRecorded={(blob) => setExamQAudios((prev) => prev.map((b, i) => (i === qi ? blob : b)))}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {q.type === "speaking" && (
+                    <small className="mt-1 block text-muted-foreground">
+                      {t("الطالب هيشوف النص ده ويسجل صوته وهو بيقرأه/يرد عليه — التصحيح يدوي")}
+                    </small>
                   )}
                 </div>
               ))}
@@ -9358,6 +9412,7 @@ export function ExamsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [qIndex, setQIndex] = useState(0);
+  const [qBlobs, setQBlobs] = useState<Record<number, Blob>>({});
 
   const openExam = exams.find((e) => e.id === openExamId) ?? null;
 
@@ -9368,14 +9423,29 @@ export function ExamsScreen() {
     setRecordedBlob(null);
     setSubmitError("");
     setQIndex(0);
+    setQBlobs({});
   }
 
   async function handleSubmit(exam: Exam) {
     setSubmitError("");
     setSubmitting(true);
     try {
+      const items = exam.questions.items ?? [];
+      const hasItems = items.length > 0;
+
+      // Upload per-question speaking recordings and merge URLs into answers
+      const finalAnswers: Record<string, string> = { ...answers };
+      for (const [idxStr, blob] of Object.entries(qBlobs)) {
+        const qi = Number(idxStr);
+        const file = new File([blob], `speaking-q${qi}-${Date.now()}.webm`, {
+          type: blob.type || "audio/webm",
+        });
+        const uploaded = await uploadFile(file, "audio");
+        finalAnswers[qi] = uploaded.url;
+      }
+
       let recordingUrl: string | undefined;
-      if (exam.type === "speaking") {
+      if (!hasItems && exam.type === "speaking") {
         if (!recordedBlob) {
           setSubmitError(t("سجّل صوتك أولاً قبل التسليم"));
           setSubmitting(false);
@@ -9390,13 +9460,12 @@ export function ExamsScreen() {
 
       const payload: { answers?: Record<string, string>; recordingUrl?: string } = {};
       if (recordingUrl) payload.recordingUrl = recordingUrl;
-      if (exam.type === "listening") {
+      if (hasItems) {
+        payload.answers = finalAnswers;
+      } else if (exam.type === "listening") {
         payload.answers = { "0": writtenText };
       } else if (exam.type === "translation" || exam.type === "reading") {
-        const itemCount = (exam.questions.items ?? []).length;
-        payload.answers = itemCount ? answers : { "0": writtenText };
-      } else if (exam.type === "speaking") {
-        // speaking only sends recording
+        payload.answers = { "0": writtenText };
       }
 
       await submitExam(exam.id, payload);
@@ -9525,14 +9594,28 @@ export function ExamsScreen() {
                                     <p dir="rtl" className="font-he text-sm font-semibold">
                                       {qi + 1}. {item.prompt}
                                     </p>
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                      {t("إجابتك")}{" "}
-                                      <b className={isMcq ? (isCorrect ? "text-sage" : "text-danger") : ""}>
-                                        {isMcq
-                                          ? item.options?.[Number(studentAns)] ?? studentAns
-                                          : studentAns || "—"}
-                                      </b>
-                                    </p>
+                                    {item.type === "listening" && item.audioUrl && (
+                                      <audio controls src={mediaSrc(item.audioUrl)} className="mt-1.5 h-8 w-full" />
+                                    )}
+                                    {item.type === "speaking" ? (
+                                      <div className="mt-1.5">
+                                        <small className="text-muted-foreground">{t("تسجيلك الصوتي")}:</small>
+                                        {studentAns ? (
+                                          <audio controls src={mediaSrc(studentAns)} className="mt-1 h-8 w-full" />
+                                        ) : (
+                                          <p className="text-xs text-muted-foreground">—</p>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <p className="mt-1 text-xs text-muted-foreground">
+                                        {t("إجابتك")}{" "}
+                                        <b className={isMcq ? (isCorrect ? "text-sage" : "text-danger") : ""}>
+                                          {isMcq
+                                            ? item.options?.[Number(studentAns)] ?? studentAns
+                                            : studentAns || "—"}
+                                        </b>
+                                      </p>
+                                    )}
                                     {isMcq && !isCorrect && (
                                       <p className="text-xs text-sage">
                                         {t("الإجابة الصحيحة")}{" "}
@@ -9578,7 +9661,7 @@ export function ExamsScreen() {
                         </div>
                       )}
 
-                      {exam.type === "listening" && (
+                      {exam.type === "listening" && (exam.questions.items ?? []).length === 0 && (
                         <>
                           {exam.questions.audioUrl ? (
                             <div className="rounded-md bg-muted/60 p-4">
@@ -9600,23 +9683,24 @@ export function ExamsScreen() {
                         </>
                       )}
 
-                      {(exam.type === "translation" || exam.type === "reading") && (() => {
+                      {/* Free-text fallback: no structured items at all */}
+                      {(exam.questions.items ?? []).length === 0 && (exam.type === "translation" || exam.type === "reading") && (
+                        <textarea
+                          value={writtenText}
+                          onChange={(e) => setWrittenText(e.target.value)}
+                          dir="rtl"
+                          className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
+                          placeholder={t("اكتب إجابتك هنا...")}
+                        />
+                      )}
+
+                      {/* Question-by-question wizard — any exam with structured items, any mix of types */}
+                      {(exam.questions.items ?? []).length > 0 && (() => {
                         const items = exam.questions.items ?? [];
                         const totalQ = items.length;
                         const safeIdx = Math.min(qIndex, Math.max(0, totalQ - 1));
-                        const answeredCount = items.filter((_, i) => (answers[i] ?? "") !== "").length;
-
-                        if (totalQ === 0) {
-                          return (
-                            <textarea
-                              value={writtenText}
-                              onChange={(e) => setWrittenText(e.target.value)}
-                              dir="rtl"
-                              className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
-                              placeholder={t("اكتب إجابتك هنا...")}
-                            />
-                          );
-                        }
+                        const isAnswered = (i: number) => (answers[i] ?? "") !== "" || qBlobs[i] != null;
+                        const answeredCount = items.filter((_, i) => isAnswered(i)).length;
 
                         const item = items[safeIdx]!;
                         const idx = safeIdx;
@@ -9644,7 +9728,7 @@ export function ExamsScreen() {
                                   className={`h-1.5 flex-1 rounded-full transition-colors ${
                                     dotI === safeIdx
                                       ? "bg-brand"
-                                      : (answers[dotI] ?? "") !== ""
+                                      : isAnswered(dotI)
                                         ? "bg-sage/60"
                                         : "bg-muted"
                                   }`}
@@ -9717,6 +9801,57 @@ export function ExamsScreen() {
                                   }
                                 />
                               )}
+
+                              {item.type === "listening" && (
+                                <div className="mt-2 space-y-2">
+                                  {item.audioUrl ? (
+                                    <div className="rounded-md border border-brand/30 bg-brand/5 p-2.5">
+                                      <small className="font-semibold text-brand">{t("استمع للتسجيل ثم اكتب ما سمعته:")}</small>
+                                      <audio controls controlsList="nodownload" onContextMenu={(e) => e.preventDefault()} src={mediaSrc(item.audioUrl)} className="mt-1.5 w-full" />
+                                    </div>
+                                  ) : (
+                                    <p className="text-xs text-danger">{t("لا يوجد تسجيل صوتي لهذا السؤال")}</p>
+                                  )}
+                                  <textarea
+                                    dir="rtl"
+                                    rows={3}
+                                    className="w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
+                                    placeholder="כתוב כאן את מה ששמעת..."
+                                    value={answers[idx] ?? ""}
+                                    onChange={(e) =>
+                                      setAnswers((p) => ({ ...p, [idx]: e.target.value }))
+                                    }
+                                  />
+                                </div>
+                              )}
+
+                              {item.type === "speaking" && (
+                                <div className="mt-2">
+                                  {qBlobs[idx] ? (
+                                    <div className="flex items-center gap-2 rounded-md border border-sage/40 bg-sage/5 p-2">
+                                      <span className="text-xs font-bold text-sage">✓ {t("تم التسجيل")}</span>
+                                      <audio controls src={URL.createObjectURL(qBlobs[idx]!)} className="h-8 flex-1" />
+                                      <button
+                                        type="button"
+                                        onClick={() => setQBlobs((p) => {
+                                          const next = { ...p };
+                                          delete next[idx];
+                                          return next;
+                                        })}
+                                        className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-danger/10 hover:text-danger"
+                                        title={t("إعادة التسجيل")}
+                                      >
+                                        <Trash2 className="size-4" />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <AudioRecorder
+                                      label={t("سجّل صوتك وأنت تقرأ/ترد")}
+                                      onRecorded={(blob) => setQBlobs((p) => ({ ...p, [idx]: blob }))}
+                                    />
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             {/* prev / next / submit navigation */}
@@ -9758,7 +9893,7 @@ export function ExamsScreen() {
                         );
                       })()}
 
-                      {exam.type === "speaking" && (
+                      {exam.type === "speaking" && (exam.questions.items ?? []).length === 0 && (
                         <AudioRecorder
                           label={t("سجّل قراءتك للفقرة")}
                           onRecorded={(blob) => setRecordedBlob(blob)}
@@ -9771,9 +9906,8 @@ export function ExamsScreen() {
                         </p>
                       )}
 
-                      {(exam.type === "listening" ||
-                        exam.type === "speaking" ||
-                        (exam.questions.items ?? []).length === 0) && (
+                      {/* standalone submit — only when there's no wizard (no structured items) */}
+                      {(exam.questions.items ?? []).length === 0 && (
                         <Button
                           className="w-full"
                           disabled={submitting}
@@ -9847,11 +9981,19 @@ function AdminResultsSection({
 
               {r.answers && Object.keys(r.answers).length > 0 && (
                 <div className="mt-2 space-y-1">
-                  {Object.entries(r.answers).map(([k, v]) => (
-                    <div key={k} className="rounded-sm bg-muted/60 px-3 py-1 text-xs">
-                      <b className="text-muted-foreground">{t("إجابة")} {Number(k) + 1}:</b> {v}
-                    </div>
-                  ))}
+                  {Object.entries(r.answers).map(([k, v]) => {
+                    const isAudio = /\.(webm|mp3|wav|ogg|m4a|aac)(\?|$)/i.test(v) || v.includes("/storage/");
+                    return (
+                      <div key={k} className="rounded-sm bg-muted/60 px-3 py-1 text-xs">
+                        <b className="text-muted-foreground">{t("إجابة")} {Number(k) + 1}:</b>{" "}
+                        {isAudio ? (
+                          <audio controls src={mediaSrc(v)} className="mt-1 h-8 w-full" />
+                        ) : (
+                          v
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 

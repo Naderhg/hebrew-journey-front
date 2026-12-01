@@ -102,12 +102,14 @@ export const EXAM_TYPE_LABELS: Record<ExamType, string> = {
   listening: "استماع وإملاء (صوت الأدمن)",
 };
 
-export type QuestionType = "text" | "mcq" | "truefalse";
+export type QuestionType = "text" | "mcq" | "truefalse" | "listening" | "speaking";
 
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   text: "نص حر / ترجمة (تصحيح يدوي)",
   mcq: "اختيار من متعدد (تصحيح تلقائي)",
   truefalse: "صح / خطأ (تصحيح تلقائي)",
+  listening: "استماع — صوت خاص بالسؤال + إجابة نصية (يدوي)",
+  speaking: "تحدث — الطالب يسجل صوته (يدوي)",
 };
 
 export interface ExamQuestionItem {
@@ -117,6 +119,7 @@ export interface ExamQuestionItem {
   options?: string[];
   correctIndex?: number;
   points?: number;
+  audioUrl?: string; // listening items: the clip the student hears
 }
 
 export interface ExamQuestions {

@@ -70,6 +70,7 @@ import {
   type MaterialAttachment,
   type MaterialLesson,
   type MaterialType,
+  type CourseMaterial,
   type PlacementSection,
   type PlacementQuestionType,
   type PlatformUser,
@@ -3402,6 +3403,8 @@ export function AdminScreen() {
     resetUserPassword: rawResetUserPassword,
     updateAdminUser: rawUpdateAdminUser,
     addCourseMaterial: rawAddCourseMaterial,
+    editCourseMaterial: rawEditCourseMaterial,
+    editExam: rawEditExam,
     deleteCourseMaterial: rawDeleteCourseMaterial,
     setMaterialStatus: rawSetMaterialStatus,
     addMaterialLesson: rawAddMaterialLesson,
@@ -3515,6 +3518,8 @@ export function AdminScreen() {
   const updateAdminUser = guardAction("SUPER", rawUpdateAdminUser);
   const resetStudentBoundIp = guardAction("SUPER", rawResetStudentBoundIp);
   const addCourseMaterial = guardAction("CREATE", rawAddCourseMaterial);
+  const editCourseMaterial = guardAction("EDIT", rawEditCourseMaterial);
+  const editExam = guardAction("EDIT", rawEditExam);
   const addPlacementQuestion = guardAction("CREATE", rawAddPlacementQuestion);
   const addExam = guardAction("CREATE", rawAddExam);
   const createPackage = guardAction("CREATE", rawCreatePackage);
@@ -3631,6 +3636,7 @@ export function AdminScreen() {
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>("");
   const [coursePackageId, setCoursePackageId] = useState<string>("");
   const [courseUploading, setCourseUploading] = useState(false);
+  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
   const [openMaterialId, setOpenMaterialId] = useState<string | null>(null);
   const [courseSuccess, setCourseSuccess] = useState("");
   const [courseError, setCourseError] = useState("");
@@ -3649,6 +3655,7 @@ export function AdminScreen() {
   const [examRecordedBlob, setExamRecordedBlob] = useState<Blob | null>(null);
   const [examQuestions, setExamQuestions] = useState<ExamQuestionItem[]>([]);
   const [examQAudios, setExamQAudios] = useState<(Blob | null)[]>([]);
+  const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examSubmitting, setExamSubmitting] = useState(false);
   const [examSuccess, setExamSuccess] = useState("");
   const [examError, setExamError] = useState("");
@@ -3729,6 +3736,26 @@ export function AdminScreen() {
     }
   }
 
+  function resetMaterialForm() {
+    setCourseTitle("");
+    setCoursePackageId("");
+    setSelectedTeacherId("");
+    setCourseLevel("A1");
+    setCourseStatus("DRAFT");
+    setEditingMaterialId(null);
+  }
+
+  function startEditMaterial(m: CourseMaterial) {
+    setEditingMaterialId(m.id);
+    setCourseTitle(m.title);
+    setCoursePackageId(m.packageId ?? "");
+    setSelectedTeacherId(m.assignedTeacherId ?? "");
+    setCourseLevel((m.level as PlatformLevel) ?? "A1");
+    setCourseStatus(m.status);
+    setCourseError("");
+    setCourseSuccess("");
+  }
+
   async function handleUploadCourse(e: React.FormEvent) {
     e.preventDefault();
     setCourseError("");
@@ -3740,31 +3767,77 @@ export function AdminScreen() {
 
     setCourseUploading(true);
     try {
-      await addCourseMaterial({
-        title: courseTitle,
-        description: "",
-        level: courseLevel,
-        type: "VIDEO",
-        fileName: "",
-        fileSize: "",
-        storageUrl: "",
-        status: courseStatus,
-        packageId: coursePackageId,
-        ...(selectedTeacherId ? { assignedTeacherId: selectedTeacherId } : {}),
-      });
+      if (editingMaterialId) {
+        await editCourseMaterial(editingMaterialId, {
+          title: courseTitle,
+          level: courseLevel,
+          status: courseStatus,
+          packageId: coursePackageId,
+          assignedTeacherId: selectedTeacherId || null,
+        });
+        resetMaterialForm();
+        setCourseSuccess(t("تم حفظ تعديلات المقرر بنجاح."));
+      } else {
+        await addCourseMaterial({
+          title: courseTitle,
+          description: "",
+          level: courseLevel,
+          type: "VIDEO",
+          fileName: "",
+          fileSize: "",
+          storageUrl: "",
+          status: courseStatus,
+          packageId: coursePackageId,
+          ...(selectedTeacherId ? { assignedTeacherId: selectedTeacherId } : {}),
+        });
 
-      setCourseTitle("");
-      setCoursePackageId("");
-      setCourseSuccess(
-        courseStatus === "PUBLISHED"
-          ? t("تم إنشاء المقرر ونشره — افتحه الآن وأضف الحصص وملفاتها.")
-          : t("تم إنشاء المقرر كمسودة (Draft) — لن يظهر للطلاب حتى تنشره."),
-      );
+        setCourseTitle("");
+        setCoursePackageId("");
+        setCourseSuccess(
+          courseStatus === "PUBLISHED"
+            ? t("تم إنشاء المقرر ونشره — افتحه الآن وأضف الحصص وملفاتها.")
+            : t("تم إنشاء المقرر كمسودة (Draft) — لن يظهر للطلاب حتى تنشره."),
+        );
+      }
     } catch (err) {
       setCourseError(err instanceof Error ? err.message : t("فشل رفع الكورس"));
     } finally {
       setCourseUploading(false);
     }
+  }
+
+  function resetExamForm() {
+    setExamTitle("");
+    setExamDesc("");
+    setExamParagraph("");
+    setExamItemsText("");
+    setExamAudioUrl("");
+    setExamAudioFile(null);
+    setExamRecordedBlob(null);
+    setExamQuestions([]);
+    setExamQAudios([]);
+    setExamStudentIds([]);
+    setExamStudentSearch("");
+    setExamType("translation");
+    setExamStatusSel("DRAFT");
+    setEditingExamId(null);
+  }
+
+  function startEditExam(exam: Exam) {
+    setEditingExamId(exam.id);
+    setExamError("");
+    setExamSuccess("");
+    setExamTitle(exam.title);
+    setExamDesc(exam.description ?? "");
+    setExamType(exam.type);
+    setExamStatusSel(exam.status);
+    setExamParagraph(exam.questions.paragraph ?? "");
+    setExamAudioUrl(exam.questions.audioUrl ?? "");
+    setExamItemsText("");
+    setExamQuestions(exam.questions.items ?? []);
+    setExamQAudios((exam.questions.items ?? []).map(() => null));
+    setExamStudentIds((exam.targetStudents ?? []).map((ts) => ts.id));
+    setExamStudentSearch("");
   }
 
   async function handleCreateExam(e: React.FormEvent) {
@@ -3821,35 +3894,40 @@ export function AdminScreen() {
         }),
       );
 
-      await addExam({
-        title: examTitle,
-        description: examDesc,
-        type: examType,
-        questions: {
-          ...(examParagraph ? { paragraph: examParagraph } : {}),
-          ...(audioUrl ? { audioUrl } : {}),
-          ...(items.length ? { items } : {}),
-        },
-        studentIds: examStudentIds,
-        status: examStatus,
-      });
+      const questionsPayload = {
+        ...(examParagraph ? { paragraph: examParagraph } : {}),
+        ...(audioUrl ? { audioUrl } : {}),
+        ...(items.length ? { items } : {}),
+      };
 
-      setExamTitle("");
-      setExamDesc("");
-      setExamParagraph("");
-      setExamItemsText("");
-      setExamAudioUrl("");
-      setExamAudioFile(null);
-      setExamRecordedBlob(null);
-      setExamQuestions([]);
-      setExamQAudios([]);
-      setExamStudentIds([]);
-      setExamStudentSearch("");
-      setExamSuccess(
-        examStatus === "PUBLISHED"
-          ? t("تم إنشاء الامتحان ونشره — يظهر الآن للطلاب المحددين فقط.")
-          : t("تم حفظ الامتحان كمسودة — فعّل زر النشر ليظهر للطلاب المحددين."),
-      );
+      if (editingExamId) {
+        await editExam(editingExamId, {
+          title: examTitle,
+          description: examDesc,
+          type: examType,
+          questions: questionsPayload,
+          studentIds: examStudentIds,
+          status: examStatus,
+        });
+        resetExamForm();
+        setExamSuccess(t("تم حفظ تعديلات الامتحان بنجاح."));
+      } else {
+        await addExam({
+          title: examTitle,
+          description: examDesc,
+          type: examType,
+          questions: questionsPayload,
+          studentIds: examStudentIds,
+          status: examStatus,
+        });
+
+        resetExamForm();
+        setExamSuccess(
+          examStatus === "PUBLISHED"
+            ? t("تم إنشاء الامتحان ونشره — يظهر الآن للطلاب المحددين فقط.")
+            : t("تم حفظ الامتحان كمسودة — فعّل زر النشر ليظهر للطلاب المحددين."),
+        );
+      }
     } catch (err) {
       setExamError(err instanceof Error ? err.message : t("فشل إنشاء الامتحان"));
     } finally {
@@ -4128,7 +4206,17 @@ export function AdminScreen() {
     </div>
   )}
 
-  <form onSubmit={handleUploadCourse} className="mt-4 space-y-3">
+  <form onSubmit={handleUploadCourse} className="mt-4 space-y-3" id="material-form-anchor">
+    {editingMaterialId && (
+      <div className="flex items-center justify-between rounded-md bg-gold/10 px-3 py-2">
+        <p className="text-xs font-semibold text-gold">
+          {t("وضع التعديل — بتعدّل بيانات المقرر (الحصص وملفاتها بتتعدل من معاينة المقرر نفسه)")}
+        </p>
+        <button type="button" onClick={resetMaterialForm} className="text-xs font-bold text-muted-foreground hover:text-danger">
+          {t("إلغاء التعديل")}
+        </button>
+      </div>
+    )}
     <div className="space-y-1.5">
       <Label>{t("اختر المدرس (اختياري)")}</Label>
       <select
@@ -4209,10 +4297,12 @@ export function AdminScreen() {
     >
       <Upload className="size-4" />
       {courseUploading
-        ? t("جاري الإنشاء...")
-        : courseStatus === "PUBLISHED"
-          ? t("إنشاء المقرر ونشره")
-          : t("إنشاء كمسودة")}
+        ? t("جاري الحفظ...")
+        : editingMaterialId
+          ? t("حفظ التعديلات")
+          : courseStatus === "PUBLISHED"
+            ? t("إنشاء المقرر ونشره")
+            : t("إنشاء كمسودة")}
     </Button>
   </form>
   </Card>
@@ -4243,7 +4333,17 @@ export function AdminScreen() {
         </div>
       )}
 
-      <form onSubmit={handleCreateExam} className="mt-4 space-y-3">
+      <form onSubmit={handleCreateExam} className="mt-4 space-y-3" id="exam-form-anchor">
+        {editingExamId && (
+          <div className="flex items-center justify-between rounded-md bg-gold/10 px-3 py-2">
+            <p className="text-xs font-semibold text-gold">
+              {t("وضع التعديل — بتعدّل امتحان موجود. لو فيه تسليمات، تغيير الأسئلة هيأثر على مراجعتها")}
+            </p>
+            <button type="button" onClick={resetExamForm} className="shrink-0 text-xs font-bold text-muted-foreground hover:text-danger">
+              {t("إلغاء التعديل")}
+            </button>
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label>{t("عنوان الامتحان")}</Label>
           <Input
@@ -4716,7 +4816,7 @@ export function AdminScreen() {
           disabled={teachers.length === 0 || examSubmitting}
         >
           <Plus className="size-4" />
-          {examSubmitting ? t("جاري الحفظ والرفع...") : t("إنشاء الامتحان")}
+          {examSubmitting ? t("جاري الحفظ والرفع...") : editingExamId ? t("حفظ التعديلات") : t("إنشاء الامتحان")}
         </Button>
       </form>
     </Card>
@@ -5307,7 +5407,23 @@ export function AdminScreen() {
                             {openMaterialId === m.id ? t("إغلاق") : t("معاينة")}
                           </Button>
                           <button
-                            onClick={() => deleteCourseMaterial(m.id)}
+                            onClick={() => {
+                              startEditMaterial(m);
+                              document.getElementById("material-form-anchor")?.scrollIntoView({ behavior: "smooth" });
+                            }}
+                            className="grid size-8 place-items-center rounded-xl bg-muted/70 text-muted-foreground hover:bg-brand/10 hover:text-brand"
+                            title={t("تعديل المقرر")}
+                          >
+                            <Pencil className="size-4" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              const cnt = m.lessons?.length ?? 0;
+                              const warn = cnt > 0
+                                ? `${t("حذف المقرر")} "${m.title}"؟ ${t("هيتحذف معاه")} ${cnt} ${t("حصة وكل ملفاتها نهائياً")}`
+                                : `${t("حذف المقرر")} "${m.title}" ${t("نهائياً؟")}`;
+                              if (confirm(warn)) deleteCourseMaterial(m.id);
+                            }}
                             className="grid size-8 place-items-center rounded-xl bg-muted/70 text-muted-foreground hover:bg-danger/10 hover:text-danger"
                             title={t("حذف المادة")}
                           >
@@ -5434,7 +5550,23 @@ export function AdminScreen() {
                           {exam.status === "PUBLISHED" ? t("إرجاع كمسودة") : t("نشر الآن")}
                         </Button>
                         <button
-                          onClick={() => deleteExam(exam.id)}
+                          onClick={() => {
+                            startEditExam(exam);
+                            document.getElementById("exam-form-anchor")?.scrollIntoView({ behavior: "smooth" });
+                          }}
+                          className="grid h-8 place-items-center rounded-xl bg-muted/70 text-muted-foreground hover:bg-brand/10 hover:text-brand"
+                          title={t("تعديل الامتحان")}
+                        >
+                          <Pencil className="size-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            const cnt = exam.resultsCount ?? 0;
+                            const warn = cnt > 0
+                              ? `${t("حذف الامتحان")} "${exam.title}"؟ ${t("هيتحذف معاه")} ${cnt} ${t("تسليم ودرجات الطلاب نهائياً")}`
+                              : `${t("حذف الامتحان")} "${exam.title}" ${t("نهائياً؟")}`;
+                            if (confirm(warn)) deleteExam(exam.id);
+                          }}
                           className="grid h-8 place-items-center rounded-xl bg-muted/70 text-muted-foreground hover:bg-danger/10 hover:text-danger"
                           title={t("حذف الامتحان")}
                         >

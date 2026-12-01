@@ -1202,6 +1202,7 @@ interface PlatformStoreValue {
   resetUserPassword: (id: string, password: string) => Promise<void>;
   updateAdminUser: (id: string, input: { fullName?: string; phone?: string; email?: string | null; specialty?: string | null; password?: string; adminPermissions?: string[] }) => Promise<void>;
   addCourseMaterial: (input: CreateMaterialInput) => Promise<CourseMaterial>;
+  editCourseMaterial: (id: string, input: { title?: string; description?: string; level?: string; status?: PublishStatus; assignedTeacherId?: string | null; packageId?: string }) => Promise<void>;
   deleteCourseMaterial: (id: string) => Promise<void>;
   addMaterialLesson: (materialId: string, input: { title: string; description?: string; attachments?: MaterialAttachment[]; status?: PublishStatus }) => Promise<MaterialLesson>;
   updateMaterialLesson: (materialId: string, lessonId: string, input: Partial<{ title: string; description: string; order: number; status: PublishStatus; attachments: MaterialAttachment[] }>) => Promise<void>;
@@ -1211,6 +1212,7 @@ interface PlatformStoreValue {
   deletePlacementQuestion: (id: string) => Promise<void>;
   togglePlacementQuestion: (id: string) => Promise<void>;
   addExam: (input: CreateExamInput) => Promise<Exam>;
+  editExam: (id: string, input: { title?: string; description?: string; type?: string; questions?: unknown; status?: PublishStatus; assignedTeacherId?: string | null; studentIds?: string[] }) => Promise<void>;
   setExamStatus: (id: string, status: PublishStatus) => Promise<void>;
   deleteExam: (id: string) => Promise<void>;
   assignStudentToTeacher: (studentId: string, teacherId: string) => Promise<void>;
@@ -1770,6 +1772,13 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
     return res.material;
   }
 
+  async function editCourseMaterial(id: string, input: { title?: string; description?: string; level?: string; status?: PublishStatus; assignedTeacherId?: string | null; packageId?: string }) {
+    const res = await apiFetch<{ material: CourseMaterial }>(`/api/admin/materials/${id}`, { method: "PUT", body: input });
+    if (res?.material) {
+      setMaterials((prev) => prev.map((m) => (m.id === id ? { ...m, ...res.material } : m)));
+    }
+  }
+
   async function deleteCourseMaterial(id: string) {
     await apiFetch(`/api/admin/materials/${id}`, { method: "DELETE" });
     setMaterials((prev) => prev.filter((m) => m.id !== id));
@@ -1848,6 +1857,13 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
       body: { status },
     });
     setExams((prev) => prev.map((e) => (e.id === id ? { ...e, status } : e)));
+  }
+
+  async function editExam(id: string, input: { title?: string; description?: string; type?: string; questions?: unknown; status?: PublishStatus; assignedTeacherId?: string | null; studentIds?: string[] }) {
+    const res = await apiFetch<{ exam: Exam }>(`/api/admin/exams/${id}`, { method: "PUT", body: input });
+    if (res?.exam) {
+      setExams((prev) => prev.map((e) => (e.id === id ? { ...e, ...res.exam } : e)));
+    }
   }
 
   async function deleteExam(id: string) {
@@ -2957,6 +2973,7 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
         resetUserPassword,
         updateAdminUser,
         addCourseMaterial,
+        editCourseMaterial,
         deleteCourseMaterial,
         setMaterialStatus,
         addMaterialLesson,
@@ -2966,6 +2983,7 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
         deletePlacementQuestion,
         togglePlacementQuestion,
         addExam,
+        editExam,
         setExamStatus,
         deleteExam,
         assignStudentToTeacher,

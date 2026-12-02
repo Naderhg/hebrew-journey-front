@@ -680,12 +680,15 @@ export interface TeacherAnalytics {
     sessionEarnings: number;
     earnings: number;
     lecturesCompleted: number;
+    pendingLectures: number;
+    pendingSessions: number;
+    pendingEarnings: number;
     lectureRate: number;
     sessionRate: number;
   };
-  lectures: { id: string; title: string; startsAt: string; endsAt?: string | null; status?: string; groupName: string | null; groupSize: number | null; attended: number; absent?: number; counted?: boolean; earned: number }[];
-  bookings: { id: string; studentId: string; studentName: string; packageName: string | null; startsAt: string; status: string; attended: boolean; deducted: boolean; ended?: boolean; earned: number; sessionPrice: number }[];
-  students: { studentId: string; studentName: string; attended: number; noShow: number; lateCancel: number; remaining: number | null; earned: number; upcoming: number }[];
+  lectures: { id: string; title: string; startsAt: string; endsAt?: string | null; status?: string; groupId?: string | null; groupName: string | null; groupSize: number | null; attended: number; absent?: number; counted?: boolean; pending?: boolean; earned: number; potentialEarnings?: number }[];
+  bookings: { id: string; studentId: string; studentName: string; packageName: string | null; startsAt: string; status: string; attended: boolean; deducted: boolean; ended?: boolean; pending?: boolean; earned: number; potentialEarnings?: number; sessionPrice: number }[];
+  students: { studentId: string; studentName: string; attended: number; noShow: number; lateCancel: number; remaining: number | null; earned: number; upcoming: number; pending?: number }[];
 }
 
 export interface LectureStudent {
@@ -735,6 +738,9 @@ export interface AdminAnalytics {
     lectureEarnings: number;
     sessionEarnings: number;
     earnings: number;
+    pendingLectures?: number;
+    pendingSessions?: number;
+    pendingEarnings?: number;
   }[];
 }
 

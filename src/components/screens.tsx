@@ -3250,6 +3250,8 @@ export function TeacherScreen() {
           onFromChange={setAnFrom}
           onToChange={setAnTo}
           onStudentChange={setAnStudentId}
+          onMarkLecture={(id) => updateTeacherLectureStatus(id, "completed").then(() => fetchTeacherAnalytics({ ...(anFrom ? { from: anFrom } : {}), ...(anTo ? { to: anTo } : {}), ...(anStudentId ? { studentId: anStudentId } : {}) })).catch((e) => alert(e instanceof Error ? e.message : t("فشل التعليم")))}
+          onMarkBooking={(id, st) => setBookingStatus(id, st).then(() => fetchTeacherAnalytics({ ...(anFrom ? { from: anFrom } : {}), ...(anTo ? { to: anTo } : {}), ...(anStudentId ? { studentId: anStudentId } : {}) })).catch((e) => alert(e instanceof Error ? e.message : t("فشل التعليم")))}
         />
       )}
     </AppShell>
@@ -9785,7 +9787,10 @@ export function ExamsScreen() {
                                 ? t("اقرأ الفقرة التالية بصوتك وسجّلها:")
                                 : t("النص:")}
                             </small>
-                            <HebrewTTS text={exam.questions.paragraph} />
+                            {/* no TTS for speaking exams — the student must read it themselves */}
+                            {exam.type !== "speaking" && (
+                              <HebrewTTS text={exam.questions.paragraph} />
+                            )}
                           </div>
                           <p dir="rtl" className="font-he text-base leading-8">
                             {exam.questions.paragraph}
@@ -9874,7 +9879,10 @@ export function ExamsScreen() {
                                 <p dir="rtl" className="flex-1 font-he text-sm font-semibold">
                                   {idx + 1}. {item.prompt}
                                 </p>
-                                <HebrewTTS text={item.prompt} label={t("استمع")} />
+                                {/* no TTS for speaking questions — the student must READ the text themselves */}
+                                {item.type !== "speaking" && (
+                                  <HebrewTTS text={item.prompt} label={t("استمع")} />
+                                )}
                               </div>
 
                               {item.type === "mcq" && (
@@ -13841,6 +13849,8 @@ function TeacherAnalyticsSection({
   onToChange,
   onStudentChange,
   hideFilters,
+  onMarkLecture,
+  onMarkBooking,
 }: {
   data: import("../hooks/use-platform-store").TeacherAnalytics | null;
   students: { id: string; fullName: string }[];
@@ -13851,6 +13861,8 @@ function TeacherAnalyticsSection({
   onToChange: (v: string) => void;
   onStudentChange: (v: string) => void;
   hideFilters?: boolean;
+  onMarkLecture?: (id: string) => void;
+  onMarkBooking?: (id: string, status: "completed" | "no_show") => void;
 }) {
   const { t } = useI18n();
   const STATUS: Record<string, { label: string; tone: "sage" | "danger" | "muted" | "gold" | "brand" }> = {
@@ -13862,12 +13874,59 @@ function TeacherAnalyticsSection({
   };
 
   const stats = data?.totals;
+  const [stateFilter, setStateFilter] = useState<"all" | "counted" | "pending">("all");
+
+  // Quick date presets — set both ends of the range at once
+  function preset(kind: "month" | "lastMonth" | "30d" | "all") {
+    const now = new Date();
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    if (kind === "all") { onFromChange(""); onToChange(""); return; }
+    if (kind === "month") {
+      onFromChange(iso(new Date(now.getFullYear(), now.getMonth(), 1)));
+      onToChange(iso(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+      return;
+    }
+    if (kind === "lastMonth") {
+      onFromChange(iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)));
+      onToChange(iso(new Date(now.getFullYear(), now.getMonth(), 0)));
+      return;
+    }
+    const d = new Date(now); d.setDate(d.getDate() - 30);
+    onFromChange(iso(d)); onToChange(iso(now));
+  }
+
+  const filteredLectures = (data?.lectures ?? []).filter((l) =>
+    stateFilter === "all" ? true : stateFilter === "counted" ? l.counted === true : l.pending === true,
+  );
+
+  // ── Sessions-log status filter — clickable count cards per status ──
+  const [sessionStatus, setSessionStatus] = useState<"all" | "completed" | "no_show" | "late_cancel" | "cancelled" | "upcoming" | "pending">("all");
+  const bookingRows = data?.bookings ?? [];
+  const isUpcoming = (b: (typeof bookingRows)[number]) => b.status === "booked" && !b.ended;
+  const statusCounts = {
+    completed: bookingRows.filter((b) => b.status === "completed").length,
+    no_show: bookingRows.filter((b) => b.status === "no_show").length,
+    late_cancel: bookingRows.filter((b) => b.status === "late_cancel").length,
+    cancelled: bookingRows.filter((b) => b.status === "cancelled").length,
+    upcoming: bookingRows.filter(isUpcoming).length,
+    pending: bookingRows.filter((b) => b.pending).length,
+  };
+  const filteredBookings = bookingRows
+    .filter((b) => stateFilter === "all" ? true : stateFilter === "counted" ? b.deducted : b.pending === true)
+    .filter((b) => {
+      if (sessionStatus === "all") return true;
+      if (sessionStatus === "upcoming") return isUpcoming(b);
+      if (sessionStatus === "pending") return b.pending === true;
+      return b.status === sessionStatus;
+    });
+
   const cards = [
-    { label: t("محاضرات منتهية"), value: `${stats?.lecturesCompleted ?? 0} × ${stats?.lectureRate ?? 300} ج`, icon: Video, tone: "text-brand bg-brand/10" },
+    { label: t("محاضرات محسومة"), value: `${stats?.lecturesCompleted ?? 0} × ${stats?.lectureRate ?? 300} ج`, icon: Video, tone: "text-brand bg-brand/10" },
     { label: t("حصص محسوبة"), value: `${stats?.sessionsDeducted ?? 0} ${t("حصة")} · ${(stats?.sessionEarnings ?? 0).toLocaleString("ar-EG")} ${t("ج")}`, icon: Clock, tone: "text-gold bg-gold/15" },
     { label: t("طلاب حضروا"), value: stats?.studentsAttended ?? 0, icon: UsersRound, tone: "text-sage bg-sage/15" },
     { label: t("إجمالي الأرباح"), value: `${(stats?.earnings ?? 0).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} ج.م`, icon: Banknote, tone: "text-brand2 bg-brand2/10" },
   ];
+  const pendingCount = (stats?.pendingLectures ?? 0) + (stats?.pendingSessions ?? 0);
 
   return (
     <div className="space-y-4">
@@ -13875,7 +13934,7 @@ function TeacherAnalyticsSection({
         icon={BarChart3}
         tone="sage"
         title={t("التحليلات")}
-        subtitle={t("أرباحك بالحصة: المحاضرة الأساسية = 300 ج · حصة المكالمات حسب مدتها (30 د = 50 ج · ساعة = 100 ج · ساعة ونصف = 150 ج)")}
+        subtitle={t("المحاضرة = 300 ج (تُحتسب فقط بعد تعليمها مكتملة) · حصة المكالمات حسب مدتها (30 د = 50 ج · ساعة = 100 ج · ساعة ونصف = 150 ج) وتُحتسب فقط بعد تعليم حضورها")}
       />
 
       {/* Filters */}
@@ -13909,6 +13968,45 @@ function TeacherAnalyticsSection({
               </Button>
             )}
           </div>
+          {/* Quick presets */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">{t("فترات سريعة:")}</span>
+            {([
+              ["month", t("هذا الشهر")],
+              ["lastMonth", t("الشهر الماضي")],
+              ["30d", t("آخر 30 يوم")],
+              ["all", t("كل الوقت")],
+            ] as const).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => preset(kind)}
+                className="rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold transition hover:bg-brand/10 hover:text-brand"
+              >
+                {label}
+              </button>
+            ))}
+            <span className="mx-2 h-4 w-px bg-border" />
+            <span className="text-xs text-muted-foreground">{t("الحالة:")}</span>
+            {([
+              ["all", t("الكل")],
+              ["counted", t("محسومة")],
+              ["pending", t("غير محسومة")],
+            ] as const).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => setStateFilter(kind)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                  stateFilter === kind
+                    ? "border-brand bg-brand/10 text-brand"
+                    : "border-border bg-muted/40 hover:bg-brand/10 hover:text-brand"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </Card>
       )}
 
@@ -13927,15 +14025,28 @@ function TeacherAnalyticsSection({
         ))}
       </div>
 
+      {pendingCount > 0 && stateFilter !== "counted" && (
+        <Card className="border-gold/40 bg-gold/5 p-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <b className="text-gold">{t("بانتظار التسوية:")}</b>
+            <span>{(stats?.pendingLectures ?? 0) > 0 && `${stats?.pendingLectures} ${t("محاضرة لم تُعلَّم مكتملة")}`}</span>
+            {(stats?.pendingLectures ?? 0) > 0 && (stats?.pendingSessions ?? 0) > 0 && <span className="text-muted-foreground">·</span>}
+            <span>{(stats?.pendingSessions ?? 0) > 0 && `${stats?.pendingSessions} ${t("حصة لم يُعلَّم حضورها")}`}</span>
+            <span className="text-muted-foreground">—</span>
+            <b className="text-gold">{(stats?.pendingEarnings ?? 0).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج.م معلّقة لا تُحتسب حتى التعليم")}</b>
+          </div>
+        </Card>
+      )}
+
       <div className="grid gap-4 xl:grid-cols-2">
         {/* Completed lectures with attendance */}
         <Card>
           <h3 className="font-bold">{t("المحاضرات المنتهية")} ({data?.lectures.length ?? 0})</h3>
           <div className="mt-3 space-y-2">
-            {!data || data.lectures.length === 0 ? (
+            {!data || filteredLectures.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">{t("لا توجد محاضرات منتهية في هذه الفترة.")}</p>
             ) : (
-              data.lectures.map((l) => (
+              filteredLectures.map((l) => (
                 <div key={l.id} className="flex items-center justify-between rounded-2xl border border-border bg-muted/30 px-4 py-3">
                   <div className="min-w-0">
                     <b className="block truncate text-sm">{l.title}</b>
@@ -13946,10 +14057,19 @@ function TeacherAnalyticsSection({
                   </div>
                   <div className="flex items-center gap-2">
                     {l.status === "live" && <Badge tone="gold">{t("جارية")}</Badge>}
-                    {l.counted === false ? (
-                      <span className="text-xs text-muted-foreground">{t("تُحتسب بعد انتهاء الموعد")}</span>
-                    ) : (
+                    {l.counted ? (
                       <span className="text-xs font-bold text-brand2">+{l.earned} {t("ج.م")}</span>
+                    ) : l.pending ? (
+                      <>
+                        <Badge tone="gold">{t("لم تُعلَّم — غير محسومة")}</Badge>
+                        {onMarkLecture && (
+                          <Button variant="secondary" className="text-xs" onClick={() => onMarkLecture(l.id)}>
+                            {t("تعليم كمكتملة ✓")}
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">{t("لم يحن موعدها")}</span>
                     )}
                     <Badge tone="sage">{l.attended} {t("حضور")}{l.groupSize ? ` / ${l.groupSize}` : ""}</Badge>
                     {(l.absent ?? 0) > 0 && <Badge tone="danger">{l.absent} {t("غياب")}</Badge>}
@@ -13971,13 +14091,14 @@ function TeacherAnalyticsSection({
                   <th className="p-2">{t("حضر")}</th>
                   <th className="p-2">{t("لم يحضر")}</th>
                   <th className="p-2">{t("قادمة")}</th>
+                  <th className="p-2">{t("معلّقة")}</th>
                   <th className="p-2">{t("متبقي")}</th>
                   <th className="p-2">{t("أرباحي")}</th>
                 </tr>
               </thead>
               <tbody>
                 {!data || data.students.length === 0 ? (
-                  <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">{t("لا توجد حصص في هذه الفترة.")}</td></tr>
+                  <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">{t("لا توجد حصص في هذه الفترة.")}</td></tr>
                 ) : (
                   data.students.map((s) => (
                     <tr key={s.studentId} className="border-b border-border/50">
@@ -13985,6 +14106,7 @@ function TeacherAnalyticsSection({
                       <td className="p-2"><Badge tone="sage">{s.attended}</Badge></td>
                       <td className="p-2"><Badge tone="danger">{s.noShow + s.lateCancel}</Badge></td>
                       <td className="p-2"><Badge tone="muted">{s.upcoming}</Badge></td>
+                      <td className="p-2">{(s.pending ?? 0) > 0 ? <Badge tone="gold">{s.pending}</Badge> : <span className="text-muted-foreground">0</span>}</td>
                       <td className="p-2">{s.remaining ?? "—"}</td>
                       <td className="p-2 font-bold text-brand2">{s.earned.toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج.م")}</td>
                     </tr>
@@ -13999,13 +14121,41 @@ function TeacherAnalyticsSection({
       {/* Sessions log */}
       <Card>
         <h3 className="font-bold">{t("سجل الحصص")}</h3>
+
+        {/* Status count cards — click to filter the log */}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {([
+            ["all", t("الكل"), bookingRows.length, "border-border bg-muted/40", "text-foreground"],
+            ["completed", t("حضرها"), statusCounts.completed, "border-sage/40 bg-sage/10", "text-sage"],
+            ["no_show", t("لم يحضر"), statusCounts.no_show, "border-danger/40 bg-danger/10", "text-danger"],
+            ["late_cancel", t("إلغاء متأخر"), statusCounts.late_cancel, "border-danger/40 bg-danger/10", "text-danger"],
+            ["cancelled", t("ملغاة"), statusCounts.cancelled, "border-border bg-muted/40", "text-muted-foreground"],
+            ["upcoming", t("قادمة"), statusCounts.upcoming, "border-brand/40 bg-brand/10", "text-brand"],
+            ["pending", t("معلّقة — لم تُعلَّم"), statusCounts.pending, "border-gold/40 bg-gold/10", "text-gold"],
+          ] as const).map(([kind, label, count, cls, txt]) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => setSessionStatus(kind)}
+              className={`flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs font-semibold transition ${cls} ${
+                sessionStatus === kind ? "ring-2 ring-brand/40 scale-[1.03]" : "opacity-80 hover:opacity-100"
+              }`}
+            >
+              <span className={`text-base font-bold ${txt}`}>{count}</span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
         <div className="mt-3 space-y-2">
-          {!data || data.bookings.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("لا توجد حصص في هذه الفترة.")}</p>
+          {!data || filteredBookings.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {sessionStatus === "all" ? t("لا توجد حصص في هذه الفترة.") : t("لا توجد حصص بهذه الحالة.")}
+            </p>
           ) : (
-            data.bookings.map((b) => {
-              const st = b.status === "booked" && b.ended
-                ? { label: t("انتهت — تم احتسابها"), tone: "sage" as const }
+            filteredBookings.map((b) => {
+              const st = b.pending
+                ? { label: t("انتهت — لم تُعلَّم (غير محسومة)"), tone: "gold" as const }
                 : STATUS[b.status] ?? { label: b.status, tone: "muted" as const };
               return (
                 <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-muted/30 px-4 py-3">
@@ -14021,6 +14171,12 @@ function TeacherAnalyticsSection({
                       <span className="text-xs font-bold text-brand2">+{b.earned.toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج.م")}</span>
                     )}
                     <Badge tone={st.tone}>{st.label}</Badge>
+                    {b.pending && onMarkBooking && (
+                      <>
+                        <Button variant="secondary" className="text-xs" onClick={() => onMarkBooking(b.id, "completed")}>{t("حضرها ✓")}</Button>
+                        <Button variant="ghost" className="text-xs text-danger" onClick={() => onMarkBooking(b.id, "no_show")}>{t("لم يحضر")}</Button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -14063,8 +14219,30 @@ function AdminAnalyticsSection({
   const agg = data?.teachers ?? [];
   const totals = data?.totals;
 
+  function preset(kind: "month" | "lastMonth" | "30d" | "all") {
+    const now = new Date();
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    if (kind === "all") { onFromChange(""); onToChange(""); return; }
+    if (kind === "month") {
+      onFromChange(iso(new Date(now.getFullYear(), now.getMonth(), 1)));
+      onToChange(iso(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+      return;
+    }
+    if (kind === "lastMonth") {
+      onFromChange(iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)));
+      onToChange(iso(new Date(now.getFullYear(), now.getMonth(), 0)));
+      return;
+    }
+    const d = new Date(now); d.setDate(d.getDate() - 30);
+    onFromChange(iso(d)); onToChange(iso(now));
+  }
+
+  const aggPendingLectures = totals?.pendingLectures ?? agg.reduce((s, t) => s + (t.pendingLectures ?? 0), 0);
+  const aggPendingSessions = totals?.pendingSessions ?? agg.reduce((s, t) => s + (t.pendingSessions ?? 0), 0);
+  const aggPendingEarnings = totals?.pendingEarnings ?? agg.reduce((s, t) => s + (t.pendingEarnings ?? 0), 0);
+
   const cards = [
-    { label: t("محاضرات تمت"), value: totals?.lecturesCompleted ?? agg.reduce((s, t) => s + t.lecturesCompleted, 0), icon: Video, tone: "text-brand bg-brand/10" },
+    { label: t("محاضرات محسومة"), value: totals?.lecturesCompleted ?? agg.reduce((s, t) => s + t.lecturesCompleted, 0), icon: Video, tone: "text-brand bg-brand/10" },
     { label: t("حصص محسوبة"), value: totals?.sessionsDeducted ?? agg.reduce((s, t) => s + t.sessionsDeducted, 0), icon: Clock, tone: "text-gold bg-gold/15" },
     { label: t("مدرسون"), value: agg.length, icon: UsersRound, tone: "text-sage bg-sage/15" },
     { label: t("إجمالي المستحقات"), value: `${(totals?.earnings ?? agg.reduce((s, t) => s + t.earnings, 0)).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} ${t("ج.م")}`, icon: Banknote, tone: "text-brand2 bg-brand2/10" },
@@ -14076,7 +14254,7 @@ function AdminAnalyticsSection({
         icon={BarChart3}
         tone="brand"
         title={t("التحليلات")}
-        subtitle={t("أرباح المدرسين والحضور — المحاضرة = 300 ج · حصة المكالمات = 50 ج")}
+        subtitle={t("المحاضرة = 300 ج تُحتسب فقط بعد تعليمها مكتملة · حصص المكالمات حسب المدة وتُحتسب فقط بعد تعليم الحضور")}
       />
 
       {/* Filters */}
@@ -14109,7 +14287,41 @@ function AdminAnalyticsSection({
             </Button>
           )}
         </div>
+        {/* Quick presets */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">{t("فترات سريعة:")}</span>
+          {([
+            ["month", t("هذا الشهر")],
+            ["lastMonth", t("الشهر الماضي")],
+            ["30d", t("آخر 30 يوم")],
+            ["all", t("كل الوقت")],
+          ] as const).map(([kind, label]) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => preset(kind)}
+              className="rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold transition hover:bg-brand/10 hover:text-brand"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </Card>
+
+      {/* Pending settlement banner — what's stuck waiting for teacher marking */}
+      {(aggPendingLectures + aggPendingSessions) > 0 && !(teacherId && detail) && (
+        <Card className="border-gold/40 bg-gold/5 p-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <b className="text-gold">{t("مستحقات معلّقة بانتظار التسوية:")}</b>
+            {aggPendingLectures > 0 && <span>{aggPendingLectures} {t("محاضرة لم تُعلَّم مكتملة")}</span>}
+            {aggPendingLectures > 0 && aggPendingSessions > 0 && <span className="text-muted-foreground">·</span>}
+            {aggPendingSessions > 0 && <span>{aggPendingSessions} {t("حصة لم يُعلَّم حضورها")}</span>}
+            <span className="text-muted-foreground">—</span>
+            <b className="text-gold">{aggPendingEarnings.toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج.م")}</b>
+            <span className="text-xs text-muted-foreground">{t("لا تدخل في المستحقات حتى يعلّم المدرس ما حدث فعلاً")}</span>
+          </div>
+        </Card>
+      )}
 
       {/* Stat cards (aggregate only — detail view has its own) */}
       {!(teacherId && detail) && (
@@ -14151,6 +14363,7 @@ function AdminAnalyticsSection({
                   <th className="p-2">{t("محاضرات")}</th>
                   <th className="p-2">{t("حصص محسوبة")}</th>
                   <th className="p-2">{t("طلاب حضروا")}</th>
+                  <th className="p-2">{t("معلّقة")}</th>
                   <th className="p-2">{t("أرباح المحاضرات")}</th>
                   <th className="p-2">{t("أرباح الحصص")}</th>
                   <th className="p-2">{t("الإجمالي")}</th>
@@ -14158,7 +14371,7 @@ function AdminAnalyticsSection({
               </thead>
               <tbody>
                 {agg.length === 0 ? (
-                  <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">{t("لا توجد بيانات في هذه الفترة.")}</td></tr>
+                  <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">{t("لا توجد بيانات في هذه الفترة.")}</td></tr>
                 ) : (
                   agg.map((row) => (
                     <tr key={row.teacherId} className="cursor-pointer border-b border-border/50 hover:bg-muted/30" onClick={() => onTeacherChange(row.teacherId)}>
@@ -14166,6 +14379,15 @@ function AdminAnalyticsSection({
                       <td className="p-2">{row.lecturesCompleted}</td>
                       <td className="p-2">{row.sessionsDeducted}</td>
                       <td className="p-2">{row.studentsAttended}</td>
+                      <td className="p-2">
+                        {((row.pendingLectures ?? 0) + (row.pendingSessions ?? 0)) > 0 ? (
+                          <span className="text-xs font-bold text-gold" title={t("عناصر لم تُعلَّم بعد")}>
+                            {(row.pendingLectures ?? 0) + (row.pendingSessions ?? 0)} ({(row.pendingEarnings ?? 0).toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج")})
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="p-2">{row.lectureEarnings.toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج.م")}</td>
                       <td className="p-2">{row.sessionEarnings.toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج.م")}</td>
                       <td className="p-2 font-bold text-brand2">{row.earnings.toLocaleString("ar-EG", { maximumFractionDigits: 0 })} {t("ج.م")}</td>

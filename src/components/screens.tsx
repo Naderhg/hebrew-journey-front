@@ -399,27 +399,86 @@ export function AudioRecorder({
   const [recording, setRecording] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [level, setLevel] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const [silentWarning, setSilentWarning] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const rafRef = useRef<number>(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const peakRef = useRef(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // Pick the best supported container — without this some browsers produce a
+  // file whose type label doesn't match its content, breaking playback.
+  function pickMime(): string | undefined {
+    if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) return undefined;
+    for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"]) {
+      if (MediaRecorder.isTypeSupported(m)) return m;
+    }
+    return undefined;
+  }
 
   async function startRecording() {
     setError("");
+    setSilentWarning(false);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const mime = pickMime();
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
       chunksRef.current = [];
+      peakRef.current = 0;
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        cancelAnimationFrame(rafRef.current);
+        if (timerRef.current) clearInterval(timerRef.current);
+        audioCtxRef.current?.close().catch(() => {});
+        audioCtxRef.current = null;
+        setLevel(0);
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mime || "audio/webm" });
         setAudioUrl(URL.createObjectURL(blob));
+        // If the mic never peaked above silence, warn instead of blindly
+        // accepting — the recording IS valid but contains no voice.
+        if (peakRef.current < 0.02) setSilentWarning(true);
         onRecorded(blob);
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tr) => tr.stop());
       };
       recorderRef.current = recorder;
-      recorder.start();
+      // Timeslice: data flush every 250ms — more reliable on mobile browsers
+      // than a single flush at stop, and no downside for short clips.
+      recorder.start(250);
       setRecording(true);
+      setSeconds(0);
+      timerRef.current = setInterval(() => setSeconds((v) => v + 1), 1000);
+
+      // Live mic level meter — the only honest proof the mic hears the user.
+      try {
+        const ctx = new AudioContext();
+        audioCtxRef.current = ctx;
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        src.connect(analyser);
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i]! - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / buf.length);
+          const scaled = Math.min(1, rms * 6);
+          peakRef.current = Math.max(peakRef.current, rms);
+          setLevel(scaled);
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch {
+        // meter is best-effort — recording itself doesn't depend on it
+      }
     } catch {
       setError(t("تعذر الوصول إلى الميكروفون — تأكد من السماح بالوصول"));
     }
@@ -429,6 +488,12 @@ export function AudioRecorder({
     recorderRef.current?.stop();
     setRecording(false);
   }
+
+  useEffect(() => () => {
+    cancelAnimationFrame(rafRef.current);
+    if (timerRef.current) clearInterval(timerRef.current);
+    audioCtxRef.current?.close().catch(() => {});
+  }, []);
 
   return (
     <div className="rounded-md border border-dashed border-border bg-muted/40 p-3">
@@ -442,8 +507,33 @@ export function AudioRecorder({
           {recording ? <Square className="size-4" /> : <Circle className="size-4 text-danger" />}
           {recording ? t("إيقاف التسجيل") : label}
         </Button>
-        {recording && <span className="text-xs font-semibold text-danger">{t("جاري التسجيل...")}</span>}
+        {recording && (
+          <span className="text-xs font-semibold text-danger">
+            {t("جاري التسجيل")} {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          </span>
+        )}
       </div>
+
+      {recording && (
+        <div className="mt-2.5">
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className={`h-full rounded-full transition-[width] duration-75 ${level > 0.02 ? "bg-sage" : "bg-danger/60"}`}
+              style={{ width: `${Math.max(4, level * 100)}%` }}
+            />
+          </div>
+          <p className={`mt-1 text-[11px] font-semibold ${level > 0.02 ? "text-sage" : "text-danger"}`}>
+            {level > 0.02 ? t("الميكروفون يسمعك ✓") : t("لا نسمع صوتك — تحقق من الميكروفون!")}
+          </p>
+        </div>
+      )}
+
+      {silentWarning && !recording && (
+        <p className="mt-2 rounded-md bg-danger/10 px-2.5 py-1.5 text-xs font-bold text-danger">
+          {t("تحذير: التسجيل يبدو صامتاً — الميكروفون لم يلتقط أي صوت. أعد التسجيل وتأكد أن المقياس يتحرك وأنت تتكلم.")}
+        </p>
+      )}
+
       {audioUrl && !recording && (
         <audio controls src={audioUrl} className="mt-3 w-full" />
       )}

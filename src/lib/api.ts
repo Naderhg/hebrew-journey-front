@@ -138,7 +138,11 @@ const API_IP_SECURE_HOST = "https://api.162.35.184.86.sslip.io";
 export function mediaSrc(url: string): string {
   if (!url) return url;
   if (isBrowserOnHttps && url.startsWith(STORAGE_HOST_PREFIX)) {
-    return `/storage${url.slice(STORAGE_HOST_PREFIX.length)}`;
+    // Strip an optional port (":9000") — storage nginx serves the same files
+    // on port 80, which is what the /storage proxy targets. Without this the
+    // port leaks into the path ("/storage:9000/...") and breaks playback.
+    const rest = url.slice(STORAGE_HOST_PREFIX.length).replace(/^:\d+(?=\/)/, "");
+    return `/storage${rest}`;
   }
   // Files stored on the API VPS itself (local-disk fallback) must load over
   // HTTPS — the raw http://IP URL gets blocked as mixed content.

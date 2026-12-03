@@ -3353,101 +3353,57 @@ function TeacherExamResults({
   onGrade,
 }: {
   exam: Exam;
-  onGrade: (id: string, input: { score?: number; feedback?: string }) => Promise<void>;
+  onGrade: (id: string, input: { score?: number; feedback?: string; questionScores?: Record<string, number> }) => Promise<void>;
 }) {
   const { examResults } = usePlatformStore();
   const { t } = useI18n();
-  const [drafts, setDrafts] = useState<Record<string, { score: string; feedback: string }>>({});
+  const [openResults, setOpenResults] = useState<Record<string, boolean>>({});
 
   return (
     <div className="mt-4 space-y-3 border-t border-border pt-4">
-      {exam.questions.audioUrl && (
-        <div className="rounded-md bg-muted/60 p-3">
-          <small className="mb-1 block text-muted-foreground">{t("تسجيل الأدمن الصوتي للامتحان")}</small>
-          <audio controls controlsList="nodownload" onContextMenu={(e) => e.preventDefault()} src={mediaSrc(exam.questions.audioUrl)} className="w-full" />
-        </div>
-      )}
-      {exam.questions.paragraph && (
-        <p dir="rtl" className="rounded-md bg-muted/60 p-3 font-he text-sm leading-7">
-          {exam.questions.paragraph}
-        </p>
-      )}
-
       {examResults.length === 0 ? (
         <div className="py-6 text-center text-sm text-muted-foreground">
           {t("لم يسلّم أي طالب هذا الامتحان بعد.")}
         </div>
       ) : (
-        examResults.map((r) => (
-          <div key={r.id} className="rounded-md border border-border bg-background p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <b className="text-sm">{r.student?.fullName ?? t("طالب")}</b>
-              <span className="text-xs text-muted-foreground">
-                {new Date(r.submittedAt).toLocaleString("ar-EG")}
-              </span>
-            </div>
-
-            {r.recordingUrl && (
-              <div className="mt-2">
-                <small className="mb-1 block text-muted-foreground">{t("تسجيل الطالب الصوتي")}</small>
-                <audio controls src={mediaSrc(r.recordingUrl)} className="w-full" />
-              </div>
-            )}
-
-            {r.answers && Object.keys(r.answers).length > 0 && (
-              <div className="mt-2 space-y-1.5">
-                {Object.entries(r.answers).map(([k, v]) => (
-                  <div key={k} className="rounded-sm bg-muted/60 px-3 py-1.5 text-xs">
-                    <b className="text-muted-foreground">{t("إجابة")} {Number(k) + 1}:</b> {v}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                placeholder={t("الدرجة %")}
-                className="h-9 w-28"
-                value={drafts[r.id]?.score ?? (r.score?.toString() ?? "")}
-                onChange={(e) =>
-                  setDrafts((p) => ({
-                    ...p,
-                    [r.id]: { score: e.target.value, feedback: p[r.id]?.feedback ?? "" },
-                  }))
-                }
-              />
-              <Input
-                placeholder={t("ملاحظات للطالب")}
-                className="h-9 flex-1"
-                value={drafts[r.id]?.feedback ?? (r.feedback ?? "")}
-                onChange={(e) =>
-                  setDrafts((p) => ({
-                    ...p,
-                    [r.id]: { score: p[r.id]?.score ?? "", feedback: e.target.value },
-                  }))
-                }
-              />
-              <Button
-                variant="secondary"
-                className="min-h-9 px-3 text-xs"
-                onClick={() => {
-                  const draft = drafts[r.id];
-                  const payload: { score?: number; feedback?: string } = {};
-                  const scoreVal = draft?.score ? Number(draft.score) : undefined;
-                  const feedbackVal = draft?.feedback || undefined;
-                  if (scoreVal !== undefined) payload.score = scoreVal;
-                  if (feedbackVal) payload.feedback = feedbackVal;
-                  onGrade(r.id, payload);
-                }}
+        examResults.map((r) => {
+          const open = openResults[r.id] ?? false;
+          const items = exam.questions.items ?? [];
+          const gradedQ = items.filter((_q, idx) => (r.questionScores ?? {})[String(idx)] !== undefined).length;
+          return (
+            <div key={r.id} className="rounded-xl border border-border bg-muted/20">
+              <button
+                type="button"
+                onClick={() => setOpenResults((p) => ({ ...p, [r.id]: !open }))}
+                className="flex w-full flex-wrap items-center justify-between gap-2 p-3.5 text-start"
               >
-                {t("حفظ التقييم")}
-              </Button>
+                <div>
+                  <b className="text-sm">{r.student?.fullName ?? t("طالب")}</b>
+                  <small className="block text-muted-foreground">
+                    {new Date(r.submittedAt).toLocaleString("ar-EG")}
+                    {items.length > 0 && ` · ${gradedQ}/${items.length} ${t("سؤال مصحح")}`}
+                  </small>
+                </div>
+                <div className="flex items-center gap-2">
+                  {r.score !== null && r.score !== undefined ? (
+                    <Badge tone={r.score >= 80 ? "sage" : r.score >= 50 ? "gold" : "danger"}>{r.score}%</Badge>
+                  ) : (
+                    <Badge tone="gold">{t("بانتظار التصحيح")}</Badge>
+                  )}
+                  <span className={`text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
+                </div>
+              </button>
+              {open && (
+                <div className="border-t border-border p-3.5">
+                  <SubmissionGrader
+                    result={{ ...r, exam: { id: exam.id, title: exam.title, type: exam.type, questions: exam.questions } }}
+                    onGrade={onGrade}
+                  />
+                </div>
+              )}
             </div>
-          </div>
-        ))
+          );
+        })
       )}
     </div>
   );
@@ -3742,9 +3698,6 @@ export function AdminScreen() {
   const [examStatus, setExamStatusSel] = useState<PublishStatus>("DRAFT");
   const [examParagraph, setExamParagraph] = useState("");
   const [examItemsText, setExamItemsText] = useState("");
-  const [examAudioUrl, setExamAudioUrl] = useState("");
-  const [examAudioFile, setExamAudioFile] = useState<File | null>(null);
-  const [examRecordedBlob, setExamRecordedBlob] = useState<Blob | null>(null);
   const [examQuestions, setExamQuestions] = useState<ExamQuestionItem[]>([]);
   const [examQAudios, setExamQAudios] = useState<(Blob | null)[]>([]);
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
@@ -3903,9 +3856,6 @@ export function AdminScreen() {
     setExamDesc("");
     setExamParagraph("");
     setExamItemsText("");
-    setExamAudioUrl("");
-    setExamAudioFile(null);
-    setExamRecordedBlob(null);
     setExamQuestions([]);
     setExamQAudios([]);
     setExamStudentIds([]);
@@ -3924,7 +3874,6 @@ export function AdminScreen() {
     setExamType(exam.type);
     setExamStatusSel(exam.status);
     setExamParagraph(exam.questions.paragraph ?? "");
-    setExamAudioUrl(exam.questions.audioUrl ?? "");
     setExamItemsText("");
     setExamQuestions(exam.questions.items ?? []);
     setExamQAudios((exam.questions.items ?? []).map(() => null));
@@ -3940,44 +3889,22 @@ export function AdminScreen() {
       setExamError(t("اختر طالب واحد على الأقل — الامتحان هيظهر للطلاب المحددين بس"));
       return;
     }
+    if (examQuestions.length === 0) {
+      setExamError(t("أضف سؤال واحد على الأقل — الامتحان بدون أسئلة لا معنى له"));
+      return;
+    }
 
     setExamSubmitting(true);
     try {
-      let audioUrl = examAudioUrl.trim();
-      const audioBlob =
-        examAudioFile ??
-        (examRecordedBlob
-          ? new File([examRecordedBlob], `exam-audio-${Date.now()}.webm`, {
-              type: examRecordedBlob.type || "audio/webm",
-            })
-          : null);
-      if (examType === "listening" && audioBlob) {
-        const uploaded = await uploadFile(audioBlob, "audio");
-        audioUrl = uploaded.url;
-      }
-
-      // Build items: structured questions take priority; fall back to text parsing
-      let items: ExamQuestionItem[] = examQuestions;
-      if (items.length === 0 && examItemsText.trim()) {
-        items = examItemsText
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const [prompt, expected] = line.split("|").map((x) => x.trim());
-            return { type: "text" as QuestionType, prompt: prompt ?? "", ...(expected ? { expected } : {}), points: 1 };
-          });
-      }
-
       // Listening questions: upload each recorded clip and attach its URL
-      const missingAudio = items.some((q, qi) => q.type === "listening" && !examQAudios[qi] && !q.audioUrl);
+      const missingAudio = examQuestions.some((q, qi) => q.type === "listening" && !examQAudios[qi] && !q.audioUrl);
       if (missingAudio) {
         setExamError(t("في سؤال استماع من غير تسجيل صوتي — سجّل الصوت لكل سؤال استماع قبل الإنشاء"));
         setExamSubmitting(false);
         return;
       }
-      items = await Promise.all(
-        items.map(async (q, qi) => {
+      const items = await Promise.all(
+        examQuestions.map(async (q, qi) => {
           const blob = examQAudios[qi];
           if (q.type !== "listening" || !blob) return q;
           const file = new File([blob], `exam-listen-${Date.now()}-${qi}.webm`, { type: blob.type || "audio/webm" });
@@ -3988,8 +3915,7 @@ export function AdminScreen() {
 
       const questionsPayload = {
         ...(examParagraph ? { paragraph: examParagraph } : {}),
-        ...(audioUrl ? { audioUrl } : {}),
-        ...(items.length ? { items } : {}),
+        items,
       };
 
       if (editingExamId) {
@@ -4455,19 +4381,6 @@ export function AdminScreen() {
           />
         </div>
 
-        <div className="space-y-1.5">
-          <Label>{t("نوع الامتحان")}</Label>
-          <select
-            value={examType}
-            onChange={(e) => setExamType(e.target.value as ExamType)}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-          >
-            <option value="translation">{t("ترجمة (نص ↔ نص)")}</option>
-            <option value="reading">{t("قراءة وفهم")}</option>
-            <option value="speaking">{t("فقرة مكتوبة — الطالب يسجل صوته")}</option>
-            <option value="listening">{t("استماع — صوت الأدمن + كتابة")}</option>
-          </select>
-        </div>
 
         {/* Target students — only these students see the exam */}
         <div className="space-y-2 rounded-md border border-dashed border-brand/40 bg-brand/5 p-3">
@@ -4540,47 +4453,95 @@ export function AdminScreen() {
           </small>
         </div>
 
-        {(examType === "translation" || examType === "reading") && (
-          <div className="space-y-1.5">
-            <Label>
-              {t("أسئلة نص حر سريعة — كل سطر: النص العبري | الإجابة المتوقعة (اختياري)")}
-            </Label>
-            <textarea
-              value={examItemsText}
-              onChange={(e) => setExamItemsText(e.target.value)}
-              className="min-h-28 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
-              dir="rtl"
-              placeholder={"מה השעה? | كم الساعة؟\nאיפה אתה גר? | أين تسكن؟"}
-            />
+        {/* Shared paragraph — optional reading context shown above all questions */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <Label>{t("فقرة مشتركة بالعبرية (اختياري) — تظهر فوق الأسئلة للقراءة أو الرد عليها")}</Label>
+            {examParagraph.trim() && <HebrewTTS text={examParagraph} label={t("معاينة الصوت")} />}
           </div>
-        )}
+          <textarea
+            value={examParagraph}
+            onChange={(e) => setExamParagraph(e.target.value)}
+            className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
+            dir="rtl"
+            placeholder="פסקה משותפת לכל השאלות (לא חובה)..."
+          />
+        </div>
 
         {/* Structured question builder — supports text, MCQ, true/false */}
         <div className="space-y-2 rounded-md border border-dashed border-border bg-muted/30 p-3">
-          <div className="flex items-center justify-between">
-            <Label>{t("أسئلة منظمة (اختياري — تظهر للطالب بالترتيب)")}</Label>
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-8 px-2 text-xs"
-              onClick={() => {
-                setExamQuestions((prev) => [
-                  ...prev,
-                  {
-                    type: "mcq" as QuestionType,
-                    prompt: "",
-                    options: ["", ""],
-                    correctIndex: 0,
-                    points: 1,
-                  },
-                ]);
-                setExamQAudios((prev) => [...prev, null]);
-              }}
-            >
-              <Plus className="size-3.5" />
-              {t("إضافة سؤال")}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label>
+              {t("أسئلة الامتحان")}
+              {examQuestions.length > 0 && <span className="text-brand"> ({examQuestions.length} {t("سؤال")} · {examQuestions.reduce((sum, q) => sum + (q.points ?? 1), 0)} {t("نقطة")})</span>}
+            </Label>
+            <div className="flex items-center gap-1.5">
+              {([
+                ["text", t("+ نص حر")],
+                ["mcq", t("+ اختيارات")],
+                ["truefalse", t("+ صح/خطأ")],
+                ["listening", t("+ استماع 🎧")],
+                ["speaking", t("+ تحدث 🎤")],
+              ] as const).map(([qt, label]) => (
+                <button
+                  key={qt}
+                  type="button"
+                  onClick={() => {
+                    setExamQuestions((prev) => [
+                      ...prev,
+                      qt === "mcq"
+                        ? { type: qt as QuestionType, prompt: "", options: ["", ""], correctIndex: 0, points: 1 }
+                        : qt === "truefalse"
+                          ? { type: qt as QuestionType, prompt: "", options: ["صح", "خطأ"], correctIndex: 0, points: 1 }
+                          : { type: qt as QuestionType, prompt: "", points: 1 },
+                    ]);
+                    setExamQAudios((prev) => [...prev, null]);
+                  }}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                    qt === "listening" || qt === "speaking"
+                      ? "border-gold/50 bg-gold/10 text-gold hover:bg-gold/20"
+                      : "border-brand/40 bg-brand/5 text-brand hover:bg-brand/15"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {/* Bulk quick-add — paste one question per line */}
+          <details className="rounded-md border border-border/60 bg-background/50 px-2.5 py-1.5">
+            <summary className="cursor-pointer text-[11px] font-semibold text-muted-foreground hover:text-brand">
+              {t("إضافة سريعة بالسطور — كل سطر: نص السؤال | الإجابة المتوقعة (اختياري)")}
+            </summary>
+            <div className="mt-2 space-y-2">
+              <textarea
+                value={examItemsText}
+                onChange={(e) => setExamItemsText(e.target.value)}
+                className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
+                dir="rtl"
+                placeholder={"מה השעה? | كم الساعة؟\nאיפה אתה גר? | أين تسكن؟"}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-8 px-2 text-xs"
+                onClick={() => {
+                  const lines = examItemsText.split("\n").map((l) => l.trim()).filter(Boolean);
+                  if (lines.length === 0) return;
+                  const newQs = lines.map((line) => {
+                    const [prompt, expected] = line.split("|").map((x) => x.trim());
+                    return { type: "text" as QuestionType, prompt: prompt ?? "", ...(expected ? { expected } : {}), points: 1 };
+                  });
+                  setExamQuestions((prev) => [...prev, ...newQs]);
+                  setExamQAudios((prev) => [...prev, ...newQs.map(() => null)]);
+                  setExamItemsText("");
+                }}
+              >
+                {t("تحويل السطور إلى أسئلة")}
+              </Button>
+            </div>
+          </details>
 
           {examQuestions.length > 0 && (
             <div className="space-y-3">
@@ -4838,57 +4799,6 @@ export function AdminScreen() {
             </div>
           )}
         </div>
-
-        {examType === "speaking" && (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label>{t("الفقرة المكتوبة (بالعبرية — الطالب يقرؤها ويسجل صوته)")}</Label>
-              {examParagraph.trim() && <HebrewTTS text={examParagraph} label={t("معاينة الصوت")} />}
-            </div>
-            <textarea
-              value={examParagraph}
-              onChange={(e) => setExamParagraph(e.target.value)}
-              required
-              className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 font-he text-sm outline-none"
-              dir="rtl"
-              placeholder="כתוב כאן את הפסקה שהתלמיד יקרא ויקליט..."
-            />
-          </div>
-        )}
-
-        {examType === "listening" && (
-          <div className="space-y-2">
-            <Label>{t("تسجيل صوتي منك — الطالب يسمعه ويكتب ما فهمه")}</Label>
-            <AudioRecorder
-              label={t("سجّل صوتك الآن")}
-              onRecorded={(blob) => {
-                setExamRecordedBlob(blob);
-                setExamAudioFile(null);
-              }}
-            />
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" />
-              {t("أو ارفع ملف صوتي جاهز")}
-              <span className="h-px flex-1 bg-border" />
-            </div>
-            <input
-              type="file"
-              accept="audio/*"
-              onChange={(e) => {
-                setExamAudioFile(e.target.files?.[0] ?? null);
-                if (e.target.files?.[0]) setExamRecordedBlob(null);
-              }}
-              className="block w-full rounded-md border border-dashed border-border bg-muted/40 p-2.5 text-xs"
-            />
-            {(examAudioFile || examRecordedBlob) && (
-              <small className="font-semibold text-sage">
-                {examAudioFile
-                  ? `${t("الملف الجاهز:")} ${examAudioFile.name}`
-                  : t("تم تسجيل صوتك — سيُرفع مع الامتحان")}
-              </small>
-            )}
-          </div>
-        )}
 
         <div className="space-y-1.5">
           <Label>{t("حالة النشر")}</Label>
@@ -9788,6 +9698,20 @@ export function ExamsScreen() {
                           <small className="font-semibold text-muted-foreground">
                             {t("مراجعة الإجابات")}
                           </small>
+                          {(() => {
+                            const qs = (exam.myResult?.questionScores ?? {}) as Record<string, number>;
+                            const items2 = exam.questions.items ?? [];
+                            const graded = items2.filter((_q, i) => qs[String(i)] !== undefined).length;
+                            const earned = items2.reduce((sum2, _q, i) => sum2 + (qs[String(i)] ?? 0), 0);
+                            const possible = items2.reduce((sum2, q) => sum2 + (q.points ?? 1), 0);
+                            return (
+                              <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-brand/30 bg-brand/5 px-3 py-2 text-xs">
+                                <b className="text-brand">{t("النقاط")}: {earned}/{possible}</b>
+                                <span className="text-muted-foreground">{t("أسئلة مصححة")}: {graded}/{items2.length}</span>
+                                {graded < items2.length && <span className="font-semibold text-gold">{t("التصحيح لم يكتمل بعد")}</span>}
+                              </div>
+                            );
+                          })()}
                           {(exam.questions.items ?? []).map((item, qi) => {
                             const studentAns = (exam.myResult?.answers as Record<string, string>)?.[qi] ?? "";
                             const isMcq = item.type === "mcq" || item.type === "truefalse";
@@ -9795,6 +9719,7 @@ export function ExamsScreen() {
                               isMcq &&
                               studentAns !== "" &&
                               Number(studentAns) === (item.correctIndex ?? -1);
+                            const qScore = (exam.myResult?.questionScores as Record<string, number> | null | undefined)?.[String(qi)];
                             return (
                               <div
                                 key={qi}
@@ -9846,13 +9771,23 @@ export function ExamsScreen() {
                                         <b>{item.options?.[item.correctIndex ?? 0] ?? "—"}</b>
                                       </p>
                                     )}
-                                    {!isMcq && (
+                                    {!isMcq && qScore === undefined && (
                                       <p className="mt-1 text-xs text-muted-foreground">
-                                        {t("(التصحيح يدوي من المدرس/الإدارة)")}
+                                        {t("بانتظار التصحيح اليدوي")}
                                       </p>
                                     )}
                                   </div>
                                 </div>
+                                {/* Awarded points chip — appears once the grader marks this question */}
+                                {qScore !== undefined && (
+                                  <span className={`mt-1 shrink-0 self-start rounded-full px-2.5 py-1 text-xs font-black ${
+                                    qScore >= (item.points ?? 1) ? "bg-sage/15 text-sage"
+                                    : qScore === 0 ? "bg-danger/15 text-danger"
+                                    : "bg-gold/15 text-gold"
+                                  }`}>
+                                    {qScore}/{item.points ?? 1}
+                                  </span>
+                                )}
                               </div>
                             );
                           })}
@@ -10159,6 +10094,240 @@ export function ExamsScreen() {
   );
 }
 
+// ─── Shared per-question grading detail for one exam submission ─────────────
+// Used by both the admin submissions page and the teacher exam results view.
+// Shows every question with the student's answer, the correct/expected answer,
+// and a per-question points input. Auto-graded questions come pre-filled.
+function SubmissionGrader({
+  result,
+  onGrade,
+}: {
+  result: import("../hooks/use-platform-store").ExamResult;
+  onGrade: (id: string, input: { score?: number; feedback?: string; questionScores?: Record<string, number> }) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const items = result.exam?.questions?.items ?? [];
+  const paragraph = result.exam?.questions?.paragraph;
+  const existingScores = (result.questionScores ?? {}) as Record<string, number>;
+  const [awards, setAwards] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const [k, v] of Object.entries(existingScores)) init[k] = String(v);
+    return init;
+  });
+  const [feedback, setFeedback] = useState(result.feedback ?? "");
+  const [saving, setSaving] = useState(false);
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  // Sync drafts when the result refreshes after save
+  useEffect(() => {
+    const init: Record<string, string> = {};
+    for (const [k, v] of Object.entries((result.questionScores ?? {}) as Record<string, number>)) init[k] = String(v);
+    setAwards(init);
+    setFeedback(result.feedback ?? "");
+  }, [result.questionScores, result.feedback]);
+
+  const totalPossible = items.reduce((sum, q) => sum + (q.points ?? 1), 0);
+  const totalAwarded = items.reduce((sum, _q, idx) => sum + (Number(awards[String(idx)]) || 0), 0);
+  const livePercent = totalPossible > 0 ? Math.round((totalAwarded / totalPossible) * 100) : 0;
+  const gradedCount = items.filter((_q, idx) => awards[String(idx)] !== undefined && awards[String(idx)] !== "").length;
+
+  const isAudioAnswer = (v: string) => /\.(webm|mp3|wav|ogg|m4a|aac|mp4)(\?|$)/i.test(v) || v.includes("/storage/") || v.includes("209.159.159.106");
+
+  async function save() {
+    setSaving(true);
+    try {
+      const questionScores: Record<string, number> = {};
+      for (const [k, v] of Object.entries(awards)) {
+        if (v !== "" && !Number.isNaN(Number(v))) questionScores[k] = Number(v);
+      }
+      await onGrade(result.id, feedback ? { questionScores, feedback } : { questionScores });
+      setSavedFlash(true);
+      setTimeout(() => setSavedFlash(false), 2000);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : t("فشل حفظ التصحيح"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      {paragraph && (
+        <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <small className="font-bold text-muted-foreground">{t("فقرة الامتحان")}</small>
+          <p dir="auto" className="mt-1 whitespace-pre-wrap font-he text-sm leading-relaxed">{paragraph}</p>
+        </div>
+      )}
+
+      {result.recordingUrl && (
+        <div className="rounded-xl border border-brand/30 bg-brand/5 p-3">
+          <small className="font-bold text-brand">{t("التسجيل الصوتي العام للطالب")}</small>
+          <audio controls src={mediaSrc(result.recordingUrl)} className="mt-1.5 w-full" />
+        </div>
+      )}
+
+      {/* Questions with per-question grading */}
+      {items.length > 0 ? (
+        <div className="space-y-2.5">
+          {items.map((q, idx) => {
+            const key = String(idx);
+            const ans = result.answers?.[key] ?? "";
+            const pts = q.points ?? 1;
+            const awarded = awards[key] ?? "";
+            const isAuto = q.type === "mcq" || q.type === "truefalse";
+            const correctIdx = q.correctIndex ?? -1;
+            const studentPicked = ans !== "" ? Number(ans) : -1;
+            const isCorrect = isAuto && studentPicked === correctIdx;
+            const isAudio = q.type === "speaking" && ans && isAudioAnswer(ans);
+            const gradeState = awarded === "" ? "pending" : isAuto && isCorrect ? "correct" : Number(awarded) === 0 ? "wrong" : Number(awarded) >= pts ? "correct" : "partial";
+            return (
+              <div key={key} className={`rounded-xl border p-3.5 ${
+                gradeState === "correct" ? "border-sage/40 bg-sage/5"
+                : gradeState === "wrong" ? "border-danger/30 bg-danger/5"
+                : gradeState === "partial" ? "border-gold/40 bg-gold/5"
+                : "border-border bg-muted/20"
+              }`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-xs font-black text-brand">{idx + 1}</span>
+                    <b className="text-sm">{q.prompt || t("سؤال")}</b>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <Badge tone="muted">{t(QUESTION_TYPE_LABELS[q.type] ?? q.type)}</Badge>
+                    {isAuto && (isCorrect
+                      ? <Badge tone="sage">{t("صحيحة تلقائياً ✓")}</Badge>
+                      : <Badge tone="danger">{t("خاطئة تلقائياً ✗")}</Badge>)}
+                  </div>
+                </div>
+
+                {/* Listening clip the student heard */}
+                {q.type === "listening" && q.audioUrl && (
+                  <div className="mt-2 rounded-lg bg-brand/5 p-2">
+                    <small className="font-semibold text-brand">{t("مقطع الاستماع")}</small>
+                    <audio controls src={mediaSrc(q.audioUrl)} className="mt-1 h-8 w-full" />
+                  </div>
+                )}
+
+                {/* Student answer */}
+                <div className="mt-2.5 rounded-lg border border-border/60 bg-paper/60 p-2.5">
+                  <small className="font-bold text-muted-foreground">{t("إجابة الطالب")}</small>
+                  {q.type === "mcq" || q.type === "truefalse" ? (
+                    <div className="mt-1.5 space-y-1">
+                      {(q.options ?? []).map((opt, oi) => (
+                        <div key={oi} className={`flex items-center gap-2 rounded-md px-2 py-1 text-xs ${
+                          oi === correctIdx ? "bg-sage/15 font-bold text-sage"
+                          : oi === studentPicked ? "bg-danger/15 font-bold text-danger line-through"
+                          : "text-muted-foreground"
+                        }`}>
+                          <span>{oi === correctIdx ? "✓" : oi === studentPicked ? "✗" : "·"}</span>
+                          <span dir="auto">{opt}</span>
+                        </div>
+                      ))}
+                      {studentPicked === -1 && <p className="text-xs text-danger">{t("لم يجب")}</p>}
+                    </div>
+                  ) : isAudio ? (
+                    <audio controls src={mediaSrc(ans)} className="mt-1.5 w-full" />
+                  ) : ans ? (
+                    <p dir="auto" className="mt-1 whitespace-pre-wrap text-sm">{ans}</p>
+                  ) : (
+                    <p className="mt-1 text-xs text-danger">{t("لم يجب على هذا السؤال")}</p>
+                  )}
+                  {!isAuto && q.expected && (
+                    <p className="mt-1.5 border-t border-border/50 pt-1.5 text-xs text-muted-foreground">
+                      <b className="text-sage">{t("الإجابة المتوقعة")}:</b> <span dir="auto">{q.expected}</span>
+                    </p>
+                  )}
+                </div>
+
+                {/* Points input */}
+                <div className="mt-2.5 flex items-center gap-2">
+                  <label className="text-xs font-bold text-muted-foreground">{t("درجة السؤال")}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={pts}
+                    step={0.5}
+                    value={awarded}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      const n = Number(v);
+                      if (v !== "" && (n < 0 || n > pts)) return;
+                      setAwards((p) => ({ ...p, [key]: v }));
+                    }}
+                    className={`h-9 w-20 rounded-lg border px-2 text-center text-sm font-bold outline-none transition ${
+                      gradeState === "correct" ? "border-sage/50 bg-sage/10 text-sage"
+                      : gradeState === "wrong" ? "border-danger/40 bg-danger/10 text-danger"
+                      : gradeState === "partial" ? "border-gold/50 bg-gold/10 text-gold"
+                      : "border-input bg-background"
+                    }`}
+                  />
+                  <span className="text-xs font-bold text-muted-foreground">/ {pts}</span>
+                  {isAuto && (
+                    <button
+                      type="button"
+                      onClick={() => setAwards((p) => ({ ...p, [key]: String(isCorrect ? pts : 0) }))}
+                      className="text-[10px] font-semibold text-muted-foreground underline hover:text-brand"
+                    >
+                      {t("إعادة للتلقائي")}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        // Legacy exams without question items — simple overall score
+        <div className="rounded-xl border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+          {t("امتحان بنظام قديم بدون أسئلة تفصيلية — التقييم بدرجة إجمالية فقط.")}
+          {result.answers && Object.keys(result.answers).length > 0 && (
+            <div className="mt-2 space-y-1">
+              {Object.entries(result.answers).map(([k, v]) => (
+                <div key={k} className="rounded-md bg-muted/60 px-2.5 py-1">
+                  {isAudioAnswer(v) ? <audio controls src={mediaSrc(v)} className="h-8 w-full" /> : <span dir="auto">{v}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Total + feedback + save */}
+      <div className="rounded-xl border-2 border-brand/30 bg-brand/5 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <small className="font-bold text-muted-foreground">{t("الدرجة الإجمالية")}</small>
+            <div className="flex items-baseline gap-2">
+              <b className={`text-2xl ${livePercent >= 80 ? "text-sage" : livePercent >= 50 ? "text-gold" : "text-danger"}`}>{livePercent}%</b>
+              <span className="text-xs text-muted-foreground">{totalAwarded} / {totalPossible} {t("نقطة")}</span>
+            </div>
+          </div>
+          <div className="text-left">
+            <small className="font-bold text-muted-foreground">{t("تقدم التصحيح")}</small>
+            <div className="mt-1 flex items-center gap-1.5">
+              <div className="h-2 w-24 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${items.length ? (gradedCount / items.length) * 100 : 0}%` }} />
+              </div>
+              <span className="text-xs font-bold">{gradedCount}/{items.length}</span>
+            </div>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Input
+            placeholder={t("ملاحظة عامة للطالب (اختياري)")}
+            className="h-9 flex-1"
+            value={feedback}
+            onChange={(e) => setFeedback(e.target.value)}
+          />
+          <Button variant="secondary" className="min-h-9 px-4 text-xs" disabled={saving} onClick={save}>
+            {saving ? t("جاري الحفظ...") : savedFlash ? t("تم الحفظ ✓") : t("حفظ التصحيح")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AdminResultsSection({
   results,
   onRefresh,
@@ -10166,120 +10335,305 @@ function AdminResultsSection({
 }: {
   results: import("../hooks/use-platform-store").ExamResult[];
   onRefresh: () => Promise<void>;
-  onGrade: (id: string, input: { score?: number; feedback?: string }) => Promise<void>;
+  onGrade: (id: string, input: { score?: number; feedback?: string; questionScores?: Record<string, number> }) => Promise<void>;
 }) {
   const { t } = useI18n();
-  const [drafts, setDrafts] = useState<Record<string, { score: string; feedback: string }>>({});
+  const [examFilter, setExamFilter] = useState("");
+  const [studentFilter, setStudentFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [gradingFilter, setGradingFilter] = useState<"all" | "pending" | "graded">("all");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "topScore">("newest");
+  const [openStudents, setOpenStudents] = useState<Record<string, boolean>>({});
+  const [openResults, setOpenResults] = useState<Record<string, boolean>>({});
+  const [showHonors, setShowHonors] = useState(true);
+
+  // ── Filter pipeline ──
+  const filtered = useMemo(() => {
+    let list = results;
+    if (examFilter) list = list.filter((r) => r.examId === examFilter || r.exam?.id === examFilter);
+    if (studentFilter) list = list.filter((r) => r.studentId === studentFilter || r.student?.id === studentFilter);
+    if (dateFrom) {
+      const from = new Date(dateFrom);
+      list = list.filter((r) => new Date(r.submittedAt) >= from);
+    }
+    if (dateTo) {
+      const to = new Date(dateTo);
+      to.setHours(23, 59, 59, 999);
+      list = list.filter((r) => new Date(r.submittedAt) <= to);
+    }
+    if (gradingFilter === "graded") list = list.filter((r) => r.score !== null && r.score !== undefined);
+    if (gradingFilter === "pending") list = list.filter((r) => r.score === null || r.score === undefined);
+    const sorted = [...list];
+    if (sortBy === "newest") sorted.sort((a, b) => +new Date(b.submittedAt) - +new Date(a.submittedAt));
+    if (sortBy === "oldest") sorted.sort((a, b) => +new Date(a.submittedAt) - +new Date(b.submittedAt));
+    if (sortBy === "topScore") sorted.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+    return sorted;
+  }, [results, examFilter, studentFilter, dateFrom, dateTo, gradingFilter, sortBy]);
+
+  // ── Group submissions into per-student files ──
+  const byStudent = useMemo(() => {
+    const map = new Map<string, { studentId: string; name: string; contact: string; items: import("../hooks/use-platform-store").ExamResult[]; avg: number | null; gradedCount: number; pendingCount: number; lastAt: string }>();
+    for (const r of filtered) {
+      const sid = r.student?.id ?? r.studentId;
+      const cur = map.get(sid) ?? {
+        studentId: sid,
+        name: r.student?.fullName ?? t("طالب"),
+        contact: r.student?.phone ?? r.student?.email ?? "",
+        items: [],
+        avg: null,
+        gradedCount: 0,
+        pendingCount: 0,
+        lastAt: r.submittedAt,
+      };
+      cur.items.push(r);
+      if (r.submittedAt > cur.lastAt) cur.lastAt = r.submittedAt;
+      map.set(sid, cur);
+    }
+    for (const g of map.values()) {
+      const graded = g.items.filter((r) => r.score !== null && r.score !== undefined);
+      g.gradedCount = graded.length;
+      g.pendingCount = g.items.length - graded.length;
+      g.avg = graded.length ? Math.round(graded.reduce((s, r) => s + (r.score ?? 0), 0) / graded.length) : null;
+      g.items.sort((a, b) => +new Date(b.submittedAt) - +new Date(a.submittedAt));
+    }
+    return [...map.values()].sort((a, b) => +new Date(b.lastAt) - +new Date(a.lastAt));
+  }, [filtered, t]);
+
+  // ── Honor board — top students by average score (graded only, needs ≥1 graded) ──
+  const honors = useMemo(() => {
+    const map = new Map<string, { name: string; total: number; count: number }>();
+    for (const r of results) {
+      if (r.score === null || r.score === undefined) continue;
+      const sid = r.student?.id ?? r.studentId;
+      const cur = map.get(sid) ?? { name: r.student?.fullName ?? t("طالب"), total: 0, count: 0 };
+      cur.total += r.score;
+      cur.count += 1;
+      map.set(sid, cur);
+    }
+    return [...map.entries()]
+      .map(([sid, v]) => ({ studentId: sid, name: v.name, avg: Math.round(v.total / v.count), count: v.count }))
+      .sort((a, b) => b.avg - a.avg || b.count - a.count)
+      .slice(0, 10);
+  }, [results, t]);
+
+  const examOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of results) if (r.exam?.id) map.set(r.exam.id, r.exam.title);
+    return [...map.entries()].map(([id, title]) => ({ id, title }));
+  }, [results]);
+
+  const studentOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of results) {
+      const sid = r.student?.id ?? r.studentId;
+      map.set(sid, r.student?.fullName ?? t("طالب"));
+    }
+    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  }, [results, t]);
+
+  const pendingTotal = results.filter((r) => r.score === null || r.score === undefined).length;
+  const gradedTotal = results.length - pendingTotal;
+  const overallAvg = gradedTotal
+    ? Math.round(results.filter((r) => r.score != null).reduce((s, r) => s + (r.score ?? 0), 0) / gradedTotal)
+    : null;
+  const hasFilters = examFilter || studentFilter || dateFrom || dateTo || gradingFilter !== "all";
+
+  const medal = (rank: number) => rank === 0 ? "🥇" : rank === 1 ? "🥈" : rank === 2 ? "🥉" : `${rank + 1}`;
 
   return (
     <>
-    <SectionHeader
-      icon={ClipboardCheck}
-      tone="sage"
-      title={t("تسليمات الطلاب")}
-      subtitle={<>{t("لديك")} <b>{results.length}</b> {t("تسليم — يمكنك تعديل الدرجة وإرسال ملاحظة للطالب")}</>}
-      actions={<Button variant="secondary" onClick={() => onRefresh()}>{t("تحديث القائمة")}</Button>}
-    />
-    <Card>
-      <div className="space-y-3">
-        {results.length === 0 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
-            {t("لا توجد تسليمات من الطلاب حالياً.")}
+      <SectionHeader
+        icon={ClipboardCheck}
+        tone="sage"
+        title={t("تسليمات الطلاب")}
+        subtitle={<>{t("تصحيح تفصيلي لكل سؤال — الدرجة الإجمالية تُحسب تلقائياً من درجات الأسئلة")}</>}
+        actions={<Button variant="secondary" onClick={() => onRefresh()}>{t("تحديث القائمة")}</Button>}
+      />
+
+      {/* Stats strip */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Card className="flex items-center gap-3 p-4">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-brand/10 text-brand"><ClipboardCheck className="size-5" /></span>
+          <div><b className="block text-xl leading-tight">{results.length}</b><p className="text-[11px] text-muted-foreground">{t("إجمالي التسليمات")}</p></div>
+        </Card>
+        <Card className="flex items-center gap-3 p-4">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-gold/15 text-gold"><Clock className="size-5" /></span>
+          <div><b className="block text-xl leading-tight">{pendingTotal}</b><p className="text-[11px] text-muted-foreground">{t("بانتظار التصحيح")}</p></div>
+        </Card>
+        <Card className="flex items-center gap-3 p-4">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-sage/15 text-sage"><Trophy className="size-5" /></span>
+          <div><b className="block text-xl leading-tight">{overallAvg !== null ? `${overallAvg}%` : "—"}</b><p className="text-[11px] text-muted-foreground">{t("متوسط الدرجات")}</p></div>
+        </Card>
+      </div>
+
+      {/* Filters */}
+      <Card className="p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <Label>{t("الامتحان")}</Label>
+            <select value={examFilter} onChange={(e) => setExamFilter(e.target.value)} className="flex h-10 w-48 rounded-xl border border-input bg-background px-3 text-sm">
+              <option value="">{t("كل الامتحانات")}</option>
+              {examOptions.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+            </select>
           </div>
-        ) : (
-          results.map((r) => (
-            <div key={r.id} className="rounded-2xl border border-border bg-muted/30 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <b className="text-sm">{r.student?.fullName ?? t("طالب")}</b>
-                  <small className="block text-muted-foreground">
-                    {r.student?.phone ?? r.student?.email ?? "—"} · {r.exam?.title ?? t("امتحان")} ·{" "}
-                    {new Date(r.submittedAt).toLocaleString("ar-EG")}
-                  </small>
-                </div>
-                <Badge tone={r.score !== null && r.score !== undefined ? "sage" : "muted"}>
-                  {r.score !== null && r.score !== undefined ? `${r.score}%` : t("بانتظار التصحيح")}
-                </Badge>
-              </div>
+          <div className="space-y-1">
+            <Label>{t("الطالب")}</Label>
+            <select value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)} className="flex h-10 w-44 rounded-xl border border-input bg-background px-3 text-sm">
+              <option value="">{t("كل الطلاب")}</option>
+              {studentOptions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label>{t("من")}</Label>
+            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-36" />
+          </div>
+          <div className="space-y-1">
+            <Label>{t("إلى")}</Label>
+            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-36" />
+          </div>
+          <div className="space-y-1">
+            <Label>{t("التصحيح")}</Label>
+            <select value={gradingFilter} onChange={(e) => setGradingFilter(e.target.value as typeof gradingFilter)} className="flex h-10 w-36 rounded-xl border border-input bg-background px-3 text-sm">
+              <option value="all">{t("الكل")}</option>
+              <option value="pending">{t("بانتظار التصحيح")}</option>
+              <option value="graded">{t("مصححة")}</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label>{t("الترتيب")}</Label>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} className="flex h-10 w-36 rounded-xl border border-input bg-background px-3 text-sm">
+              <option value="newest">{t("الأحدث")}</option>
+              <option value="oldest">{t("الأقدم")}</option>
+              <option value="topScore">{t("الأعلى درجة")}</option>
+            </select>
+          </div>
+          {hasFilters && (
+            <Button variant="ghost" onClick={() => { setExamFilter(""); setStudentFilter(""); setDateFrom(""); setDateTo(""); setGradingFilter("all"); }}>
+              {t("مسح الفلاتر")}
+            </Button>
+          )}
+        </div>
+      </Card>
 
-              {r.recordingUrl && (
-                <div className="mt-2">
-                  <small className="mb-1 block text-muted-foreground">{t("تسجيل الطالب الصوتي")}</small>
-                  <audio controls src={mediaSrc(r.recordingUrl)} className="w-full" />
-                </div>
-              )}
-
-              {r.answers && Object.keys(r.answers).length > 0 && (
-                <div className="mt-2 space-y-1">
-                  {Object.entries(r.answers).map(([k, v]) => {
-                    const isAudio = /\.(webm|mp3|wav|ogg|m4a|aac)(\?|$)/i.test(v) || v.includes("/storage/");
-                    return (
-                      <div key={k} className="rounded-sm bg-muted/60 px-3 py-1 text-xs">
-                        <b className="text-muted-foreground">{t("إجابة")} {Number(k) + 1}:</b>{" "}
-                        {isAudio ? (
-                          <audio controls src={mediaSrc(v)} className="mt-1 h-8 w-full" />
-                        ) : (
-                          v
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {r.feedback && (
-                <p className="mt-2 rounded-sm bg-sage/10 px-2 py-1 text-xs text-sage">
-                  {t("ملاحظة سابقة")}: {r.feedback}
-                </p>
-              )}
-
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  placeholder={t("الدرجة %")}
-                  className="h-9 w-28"
-                  value={drafts[r.id]?.score ?? (r.score?.toString() ?? "")}
-                  onChange={(e) =>
-                    setDrafts((p) => ({
-                      ...p,
-                      [r.id]: { score: e.target.value, feedback: p[r.id]?.feedback ?? "" },
-                    }))
-                  }
-                />
-                <Input
-                  placeholder={t("ملاحظة للطالب (تظهر فوراً في لوحته)")}
-                  className="h-9 flex-1"
-                  value={drafts[r.id]?.feedback ?? (r.feedback ?? "")}
-                  onChange={(e) =>
-                    setDrafts((p) => ({
-                      ...p,
-                      [r.id]: { score: p[r.id]?.score ?? "", feedback: e.target.value },
-                    }))
-                  }
-                />
-                <Button
-                  variant="secondary"
-                  className="min-h-9 px-3 text-xs"
-                  onClick={() => {
-                    const draft = drafts[r.id];
-                    const payload: { score?: number; feedback?: string } = {};
-                    const scoreVal = draft?.score ? Number(draft.score) : undefined;
-                    const feedbackVal = draft?.feedback || undefined;
-                    if (scoreVal !== undefined) payload.score = scoreVal;
-                    if (feedbackVal) payload.feedback = feedbackVal;
-                    onGrade(r.id, payload);
-                  }}
+      {/* Honor board */}
+      {honors.length > 0 && (
+        <Card>
+          <button type="button" onClick={() => setShowHonors((v) => !v)} className="flex w-full items-center justify-between">
+            <h3 className="flex items-center gap-2 font-bold"><Trophy className="size-5 text-gold" />{t("لوحة الشرف — أفضل الطلاب")}</h3>
+            <span className="text-xs text-muted-foreground">{showHonors ? t("إخفاء") : t("إظهار")}</span>
+          </button>
+          {showHonors && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              {honors.map((h, rank) => (
+                <button
+                  key={h.studentId}
+                  type="button"
+                  onClick={() => setStudentFilter(h.studentId)}
+                  className={`flex items-center gap-2.5 rounded-2xl border p-3 text-start transition hover:shadow-md ${
+                    rank === 0 ? "border-gold/50 bg-gold/10" : rank < 3 ? "border-brand/30 bg-brand/5" : "border-border bg-muted/30"
+                  }`}
                 >
-                  {t("حفظ الدرجة والملاحظة")}
-                </Button>
-              </div>
+                  <span className="text-xl font-black">{medal(rank)}</span>
+                  <div className="min-w-0">
+                    <b className="block truncate text-sm">{h.name}</b>
+                    <small className="text-muted-foreground">{h.avg}% · {h.count} {t("امتحان")}</small>
+                  </div>
+                </button>
+              ))}
             </div>
-          ))
+          )}
+        </Card>
+      )}
+
+      {/* Student files */}
+      <div className="space-y-3">
+        {byStudent.length === 0 ? (
+          <Card className="py-12 text-center text-sm text-muted-foreground">
+            {hasFilters ? t("لا توجد تسليمات مطابقة للفلاتر.") : t("لا توجد تسليمات من الطلاب حالياً.")}
+          </Card>
+        ) : (
+          byStudent.map((g) => {
+            const open = openStudents[g.studentId] ?? false;
+            return (
+              <Card key={g.studentId} className="overflow-hidden">
+                {/* Student file header */}
+                <button
+                  type="button"
+                  onClick={() => setOpenStudents((p) => ({ ...p, [g.studentId]: !open }))}
+                  className="flex w-full flex-wrap items-center justify-between gap-3 text-start"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand/10 text-base font-black text-brand">
+                      {g.name[0] ?? "؟"}
+                    </span>
+                    <div>
+                      <b className="block">{g.name}</b>
+                      <small className="text-muted-foreground">
+                        {g.contact ? `${g.contact} · ` : ""}{g.items.length} {t("تسليم")}
+                        {g.pendingCount > 0 && <span className="font-bold text-gold"> · {g.pendingCount} {t("بانتظار التصحيح")}</span>}
+                      </small>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {g.avg !== null && (
+                      <div className="text-center">
+                        <b className={`block text-lg leading-tight ${g.avg >= 80 ? "text-sage" : g.avg >= 50 ? "text-gold" : "text-danger"}`}>{g.avg}%</b>
+                        <small className="text-[10px] text-muted-foreground">{t("المتوسط")}</small>
+                      </div>
+                    )}
+                    <span className={`grid size-8 place-items-center rounded-full border border-border text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
+                  </div>
+                </button>
+
+                {/* Submissions inside the student file */}
+                {open && (
+                  <div className="mt-4 space-y-2.5 border-t border-border pt-4">
+                    {g.items.map((r) => {
+                      const rOpen = openResults[r.id] ?? false;
+                      const items = r.exam?.questions?.items ?? [];
+                      const gradedQ = items.filter((_q, idx) => (r.questionScores ?? {})[String(idx)] !== undefined).length;
+                      const fullyGraded = items.length > 0 && gradedQ >= items.length;
+                      return (
+                        <div key={r.id} className="rounded-2xl border border-border bg-muted/20">
+                          <button
+                            type="button"
+                            onClick={() => setOpenResults((p) => ({ ...p, [r.id]: !rOpen }))}
+                            className="flex w-full flex-wrap items-center justify-between gap-2 p-4 text-start"
+                          >
+                            <div className="min-w-0">
+                              <b className="block truncate text-sm">{r.exam?.title ?? t("امتحان")}</b>
+                              <small className="text-muted-foreground">
+                                {new Date(r.submittedAt).toLocaleString("ar-EG")}
+                                {items.length > 0 && ` · ${gradedQ}/${items.length} ${t("سؤال مصحح")}`}
+                              </small>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {fullyGraded || (items.length === 0 && r.score != null) ? (
+                                <Badge tone={r.score != null && r.score >= 80 ? "sage" : r.score != null && r.score >= 50 ? "gold" : "danger"}>
+                                  {r.score}%
+                                </Badge>
+                              ) : (
+                                <Badge tone="gold">{t("بانتظار التصحيح")}</Badge>
+                              )}
+                              <span className={`text-muted-foreground transition-transform ${rOpen ? "rotate-180" : ""}`}>⌄</span>
+                            </div>
+                          </button>
+                          {rOpen && (
+                            <div className="border-t border-border p-4">
+                              <SubmissionGrader result={r} onGrade={onGrade} />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+            );
+          })
         )}
       </div>
-    </Card>
     </>
   );
 }

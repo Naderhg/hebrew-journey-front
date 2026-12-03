@@ -134,6 +134,7 @@ export interface ExamResult {
   studentId: string;
   answers?: Record<string, string>;
   score?: number | null;
+  questionScores?: Record<string, number> | null;
   feedback?: string | null;
   recordingUrl?: string | null;
   submittedAt: string;
@@ -157,7 +158,8 @@ export interface Exam {
     id: string;
     score?: number | null;
     feedback?: string | null;
-    answers?: Record<string, string> | null;
+    answers?: Record<string, string> | null;
+    questionScores?: Record<string, number> | null;
     recordingUrl?: string | null;
     submittedAt: string;
   } | null;
@@ -1225,9 +1227,9 @@ interface PlatformStoreValue {
   unassignStudent: (linkId: string) => Promise<void>;
   submitExam: (examId: string, input: { answers?: Record<string, string>; recordingUrl?: string }) => Promise<void>;
   fetchExamResults: (examId: string) => Promise<ExamResult[]>;
-  gradeExamResult: (resultId: string, input: { score?: number; feedback?: string }) => Promise<void>;
+  gradeExamResult: (resultId: string, input: { score?: number; feedback?: string; questionScores?: Record<string, number> }) => Promise<void>;
   fetchAdminExamResults: () => Promise<void>;
-  adminGradeResult: (resultId: string, input: { score?: number; feedback?: string }) => Promise<void>;
+  adminGradeResult: (resultId: string, input: { score?: number; feedback?: string; questionScores?: Record<string, number> }) => Promise<void>;
   refreshStudentDashboard: () => Promise<void>;
   fetchLeaderboard: () => Promise<void>;
   fetchSalesData: () => Promise<void>;
@@ -1913,13 +1915,13 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
     return res.results;
   }
 
-  async function gradeExamResult(resultId: string, input: { score?: number; feedback?: string }) {
-    await apiFetch(`/api/teacher/results/${resultId}`, {
+  async function gradeExamResult(resultId: string, input: { score?: number; feedback?: string; questionScores?: Record<string, number> }) {
+    const res = await apiFetch<{ result: ExamResult }>(`/api/teacher/results/${resultId}`, {
       method: "PATCH",
       body: input,
     });
     setExamResults((prev) =>
-      prev.map((r) => (r.id === resultId ? { ...r, ...input } : r)),
+      prev.map((r) => (r.id === resultId ? { ...r, ...res.result } : r)),
     );
   }
 
@@ -1928,13 +1930,13 @@ export function PlatformStoreProvider({ children }: { children: ReactNode }) {
     setAllExamResults(res.results);
   }
 
-  async function adminGradeResult(resultId: string, input: { score?: number; feedback?: string }) {
-    await apiFetch(`/api/admin/results/${resultId}`, {
+  async function adminGradeResult(resultId: string, input: { score?: number; feedback?: string; questionScores?: Record<string, number> }) {
+    const res = await apiFetch<{ result: ExamResult }>(`/api/admin/results/${resultId}`, {
       method: "PATCH",
       body: input,
     });
     setAllExamResults((prev) =>
-      prev.map((r) => (r.id === resultId ? { ...r, ...input } : r)),
+      prev.map((r) => (r.id === resultId ? { ...r, ...res.result } : r)),
     );
   }
 

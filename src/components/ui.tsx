@@ -7,9 +7,9 @@ export function Button({ className, variant = "primary", ...props }: ButtonHTMLA
   return <button className={cn("inline-flex min-h-9 items-center justify-center gap-2 rounded-xl px-4 py-2 text-[13px] font-bold transition-colors disabled:opacity-50", variants[variant], className)} {...props} />;
 }
 export function Card({ children, className }: { children: ReactNode; className?: string }) { return <section className={cn("glass rounded-[1.25rem] p-5", className)}>{children}</section>; }
-export function Badge({ children, tone = "brand" }: { children: ReactNode; tone?: "brand" | "sage" | "gold" | "muted" | "danger" }) {
+export function Badge({ children, tone = "brand", className }: { children: ReactNode; tone?: "brand" | "sage" | "gold" | "muted" | "danger"; className?: string }) {
   const tones = { brand: "bg-brand/10 text-brand", sage: "bg-sage/12 text-sage", gold: "bg-gold/12 text-gold", muted: "bg-muted text-muted-foreground", danger: "bg-danger/10 text-danger" };
-  return <span className={cn("inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold", tones[tone])}>{children}</span>;
+  return <span className={cn("inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold", tones[tone], className)}>{children}</span>;
 }
 export function ProgressBar({ value, tone = "brand" }: { value: number; tone?: string }) { return <div className="h-1.5 overflow-hidden rounded-full bg-ink/8"><div className={cn("h-full rounded-full", tone === "sage" ? "bg-sage" : tone === "gold" ? "bg-gold" : tone === "brand2" ? "bg-brand2" : tone === "mut" ? "bg-muted-foreground" : "bg-brand")} style={{ width: `${value}%` }} /></div>; }
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
